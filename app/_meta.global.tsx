@@ -29,6 +29,10 @@ const AI_ITEMS: MetaRecord = {
   index: "Overview",
   "claude-code": "Claude Code",
   codex: "Codex",
+  "agent-concepts": "Agent Concepts",
+  "agent-architectures": "Agent Architectures",
+  "ai-sdlc-pr": "AI Across the SDLC and PRs",
+  "always-on-agents": "Always-on Agents",
   "agent-autoloop": "Agent Autoloop Study",
 };
 
