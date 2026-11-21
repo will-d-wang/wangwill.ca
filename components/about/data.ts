@@ -122,6 +122,7 @@ export const TIMELINE_ENTRIES: TimelineEntry[] = [
           "Reduced the CI/CD pipeline failure rate to below 4%, improving delivery reliability for engineering teams.",
           "Built and maintained cloud infrastructure and developer workflows on GCP and Kubernetes, supporting backend delivery and production operations.",
           "Delivered SOC 2 compliance projects to strengthen security controls and audit readiness.",
+          "Contributed to security incident response by diagnosing and correcting network configuration issues.",
         ],
       },
     ],
