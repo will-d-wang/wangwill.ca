@@ -116,6 +116,7 @@ export const TIMELINE_ENTRIES: TimelineEntry[] = [
           "Lark",
         ],
         details: [
+          "Worked as a Senior DevOps Engineer on the Platform Engineering team.",
           "Integrated Lark with the Internal Development Platform (IDP) through webhooks to connect developer workflows.",
           "Used AI-assisted development to implement platform features.",
           "Cut build time by 70%, shortening developer feedback cycles and accelerating software delivery.",
