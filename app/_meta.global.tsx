@@ -1,7 +1,10 @@
 import { MetaRecord } from "nextra";
 
 const DOCS_ITEMS: MetaRecord = {
-  index: "Start Here",
+  index: {
+    title: "Start Here",
+    theme: { layout: "full", toc: false, timestamp: false },
+  },
   "--guided-paths": { type: "separator", title: "Guided paths" },
   "Career-Plan": { display: "children" },
   sre: "SRE",
@@ -47,11 +50,6 @@ const globalMeta = {
       toc: false,
       timestamp: false,
     },
-  },
-  about: {
-    type: "page",
-    title: "Resume",
-    theme: { layout: "full", toc: false, timestamp: false },
   },
   projects: { type: "page", title: "Projects" },
   blog: { type: "page", title: "Blog" },

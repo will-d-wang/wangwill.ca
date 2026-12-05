@@ -68,23 +68,27 @@ const featured = [
 export function LearningHome() {
   return (
     <main className="learning-home">
-      <header className="learning-hero">
-        <p className="learning-eyebrow">Will D. Wang · Technical learning</p>
-        <h1>Learn to build and operate reliable systems.</h1>
+      <section className="learning-about learning-about-top" aria-labelledby="about-heading">
+        <p className="learning-eyebrow">The person behind the work</p>
+        <h1 id="about-heading">Hi, I’m Will D.</h1>
         <p className="learning-lede">
-          Learning paths, hands-on labs, and engineering notes across SRE,
-          infrastructure, DevOps, platform engineering, and AI. Start with a
-          service, then follow it from development to production operations.
+          I work across DevOps and platform engineering, turning what I study
+          and build into practical learning paths, hands-on labs, and
+          engineering notes on SRE, infrastructure, DevOps, platform
+          engineering, and AI.
         </p>
         <div className="learning-actions">
-          <Link className="learning-button learning-button-primary" href="/docs">
-            Explore the learning paths <span aria-hidden="true">→</span>
-          </Link>
-          <Link className="learning-button learning-button-secondary" href="/labs">
+          <Link className="learning-button learning-button-primary" href="/labs">
             Try a lab <span aria-hidden="true">↗</span>
           </Link>
+          <Link className="learning-button learning-button-secondary" href="/">
+            View resume <span aria-hidden="true">↗</span>
+          </Link>
         </div>
-      </header>
+        <Link className="learning-inline-link learning-jump-link" href="#topics-heading">
+          Explore the learning paths <span aria-hidden="true">↓</span>
+        </Link>
+      </section>
 
       <section className="learning-section" aria-labelledby="topics-heading">
         <div className="learning-section-heading">
@@ -145,20 +149,6 @@ export function LearningHome() {
             </Link>
           ))}
         </div>
-      </section>
-
-      <section className="learning-about" aria-labelledby="about-heading">
-        <div>
-        <p className="learning-eyebrow">The person behind the work</p>
-          <h2 id="about-heading">Hi, I’m Will D.</h2>
-          <p>
-            I work across DevOps and platform engineering. This site is where I
-            turn what I study and build into practical notes for other engineers.
-          </p>
-        </div>
-        <Link className="learning-button learning-button-secondary" href="/about">
-          View resume <span aria-hidden="true">↗</span>
-        </Link>
       </section>
     </main>
   );

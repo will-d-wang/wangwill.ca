@@ -23,7 +23,7 @@ export default async function Page(props) {
     const result = await importPage(params.mdxPath)
     const { default: MDXContent, toc, metadata } = result
     const publishedAt = getContentPublishedAt(metadata.filePath)
-    const showPublishedAt = publishedAt && !['content/index.mdx', 'content/about.mdx'].includes(metadata.filePath)
+    const showPublishedAt = publishedAt && !['content/index.mdx', 'content/docs/index.mdx'].includes(metadata.filePath)
     const hasHeading = metadata.filePath && /^#\s+\S/m.test(readFileSync(metadata.filePath, 'utf8'))
     const publishedByline = showPublishedAt && (
         <p className="x:mt-2 x:text-sm x:text-gray-600 x:dark:text-gray-400">
