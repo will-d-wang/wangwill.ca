@@ -9,6 +9,7 @@ const DOCS_ITEMS: MetaRecord = {
   devops: "DevOps",
   platform: "Platform Engineering",
   ai: "AI for Engineering",
+  labs: "Labs",
   "--practice": { type: "separator", title: "Engineering practice" },
   DevSecOps: "Delivery & Operations",
   Tools: "Tools & Runbooks",
@@ -53,7 +54,6 @@ const globalMeta = {
     theme: { layout: "full", toc: false, timestamp: false },
   },
   projects: { type: "page", title: "Projects" },
-  labs: { type: "page", title: "Labs" },
   blog: { type: "page", title: "Blog" },
   docs: {
     type: "page",
@@ -66,6 +66,7 @@ const globalMeta = {
     display: "hidden",
     items: AI_ITEMS,
   },
+  labs: { type: "page", title: "Labs", display: "hidden" },
   "field-notes": {
     type: "page",
     title: "Field Notes",
