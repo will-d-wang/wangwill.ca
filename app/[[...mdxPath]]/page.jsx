@@ -4,6 +4,7 @@ import { useMDXComponents as getMDXComponents } from '../../mdx-components'
 import { getContentPublishedAt, withContentLastUpdated } from '../../lib/content-last-updated.mjs'
 
 export const generateStaticParams = generateStaticParamsFor('mdxPath')
+export const dynamicParams = false
 
 export async function generateMetadata(props) {
     const params = await props.params
