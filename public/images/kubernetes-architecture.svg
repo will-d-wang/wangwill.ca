@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 850 1200" role="img" aria-labelledby="title description">
+  <title id="title">Kubernetes platform architecture</title>
+  <desc id="description">A user or operator issues REST requests through kubectl or a dashboard to the API Server, which is the cluster's central hub. The API Server coordinates with the control plane: Controller Manager, Scheduler, and the etcd cluster, which stores all cluster state and is read and written directly by the API Server. The Scheduler binds Pods to worker nodes. Each node runs kubelet, the containerd runtime, kube-proxy, and application Pods with their containers; nodes register, send heartbeats, and report status back to the API Server. Traffic from outside the cluster flows through Ingress for layer-7 routing, to a Service for in-cluster load balancing and discovery, and finally to the Pods.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0 0 10 5 0 10z" fill="#64748b"/>
+    </marker>
+    <style>
+      text { font-family: Inter, ui-sans-serif, system-ui, sans-serif; fill: #0f172a; }
+      .group-label { font-size: 14px; font-weight: 700; letter-spacing: .06em; fill: #64748b; }
+      .group-box { fill: none; stroke: #94a3b8; stroke-width: 2; stroke-dasharray: 7 6; rx: 16; }
+      .box { stroke-width: 2.5; rx: 12; }
+      .control { fill: #eff6ff; stroke: #2563eb; }
+      .worker { fill: #fff7ed; stroke: #ea580c; }
+      .data { fill: #ecfdf5; stroke: #059669; }
+      .plain { fill: #f8fafc; stroke: #64748b; }
+      .pod { fill: #eff6ff; stroke: #2563eb; stroke-width: 2; rx: 8; }
+      .container { fill: #ffffff; stroke: #2563eb; stroke-width: 1.5; rx: 5; }
+      .label { font-size: 16px; font-weight: 700; text-anchor: middle; }
+      .label-sm { font-size: 13px; font-weight: 700; text-anchor: middle; }
+      .sub { font-size: 12px; fill: #475569; text-anchor: middle; }
+      .sub-xs { font-size: 10.5px; fill: #475569; text-anchor: middle; }
+      .edge { fill: none; stroke: #64748b; stroke-width: 2.25; marker-end: url(#arrow); }
+      .edge-both { fill: none; stroke: #94a3b8; stroke-width: 2; stroke-dasharray: 5 5; marker-end: url(#arrow); marker-start: url(#arrow); }
+      .edge-text { font-size: 12px; fill: #64748b; }
+      .node-inner { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.5; stroke-dasharray: 4 4; rx: 10; }
+      .node-title { font-size: 15px; font-weight: 700; text-anchor: middle; }
+    </style>
+  </defs>
+
+  <text x="425" y="36" font-size="27" font-weight="800" text-anchor="middle">Kubernetes Platform Architecture</text>
+
+  <!-- User / Operator -->
+  <text class="group-label" x="100" y="72">USER / OPERATOR</text>
+  <rect class="group-box" x="100" y="82" width="620" height="110"/>
+  <rect class="box plain" x="130" y="104" width="260" height="66"/>
+  <text class="label-sm" x="260" y="132">kubectl</text>
+  <text class="sub" x="260" y="150">command line</text>
+  <rect class="box plain" x="430" y="104" width="260" height="66"/>
+  <text class="label-sm" x="560" y="132">Dashboard</text>
+  <text class="sub" x="560" y="150">web console</text>
+
+  <line class="edge" x1="410" y1="192" x2="410" y2="230"/>
+  <text class="edge-text" x="425" y="215" text-anchor="start">REST request &#183; AuthN/AuthZ</text>
+
+  <!-- API Server -->
+  <rect class="box control" x="100" y="238" width="620" height="74"/>
+  <text class="label" x="410" y="270">&#9099; API Server</text>
+  <text class="sub" x="410" y="292">Cluster's central hub &#8212; REST API, validation, state gateway</text>
+
+  <line class="edge" x1="410" y1="312" x2="410" y2="346"/>
+
+  <!-- Control plane -->
+  <text class="group-label" x="70" y="356">CONTROL PLANE (MASTER)</text>
+  <rect class="group-box" x="70" y="366" width="680" height="150"/>
+
+  <rect class="box control" x="100" y="392" width="200" height="100"/>
+  <text class="label-sm" x="200" y="424">&#9881; Controller Manager</text>
+  <text class="sub-xs" x="200" y="446">Controllers &amp;</text>
+  <text class="sub-xs" x="200" y="460">reconciliation loops</text>
+
+  <rect class="box control" x="320" y="392" width="200" height="100"/>
+  <text class="label-sm" x="420" y="424">&#128337; Scheduler</text>
+  <text class="sub-xs" x="420" y="446">Assigns Pods</text>
+  <text class="sub-xs" x="420" y="460">to Nodes</text>
+
+  <rect class="box data" x="540" y="392" width="200" height="100"/>
+  <text class="label-sm" x="640" y="424">&#128451; etcd Cluster</text>
+  <text class="sub-xs" x="640" y="446">Cluster state store</text>
+  <text class="sub-xs" x="640" y="460">(key-value)</text>
+
+  <line class="edge" x1="410" y1="516" x2="410" y2="550"/>
+  <text class="edge-text" x="425" y="536" text-anchor="start">Binds Pod &#8594; Node</text>
+
+  <!-- Nodes -->
+  <text class="group-label" x="40" y="560">NODES (WORKERS)</text>
+  <rect class="group-box" x="40" y="570" width="740" height="292"/>
+
+  <!-- Node 1 -->
+  <rect class="node-inner" x="70" y="598" width="330" height="242"/>
+  <text class="node-title" x="235" y="622">Node 1</text>
+  <rect class="box worker" x="90" y="634" width="290" height="40"/>
+  <text class="sub" x="235" y="659" font-weight="700" fill="#0f172a">&#128295; kubelet &#8212; node agent</text>
+  <rect class="box plain" x="90" y="682" width="290" height="40"/>
+  <text class="sub" x="235" y="707" font-weight="700" fill="#0f172a">&#128051; containerd &#8212; CRI runtime</text>
+  <rect class="box worker" x="90" y="730" width="290" height="40"/>
+  <text class="sub" x="235" y="755" font-weight="700" fill="#0f172a">&#128256; kube-proxy &#8212; Service rules</text>
+  <rect class="pod" x="90" y="778" width="290" height="52"/>
+  <text class="sub-xs" x="235" y="792" font-weight="700" fill="#0f172a">Pod</text>
+  <rect class="container" x="100" y="798" width="130" height="22"/>
+  <text class="sub-xs" x="165" y="813">Container A</text>
+  <rect class="container" x="240" y="798" width="130" height="22"/>
+  <text class="sub-xs" x="305" y="813">Container B</text>
+
+  <!-- Node 2 -->
+  <rect class="node-inner" x="420" y="598" width="330" height="242"/>
+  <text class="node-title" x="585" y="622">Node 2</text>
+  <rect class="box worker" x="440" y="634" width="290" height="40"/>
+  <text class="sub" x="585" y="659" font-weight="700" fill="#0f172a">&#128295; kubelet &#8212; node agent</text>
+  <rect class="box plain" x="440" y="682" width="290" height="40"/>
+  <text class="sub" x="585" y="707" font-weight="700" fill="#0f172a">&#128051; containerd &#8212; CRI runtime</text>
+  <rect class="box worker" x="440" y="730" width="290" height="40"/>
+  <text class="sub" x="585" y="755" font-weight="700" fill="#0f172a">&#128256; kube-proxy &#8212; Service rules</text>
+  <rect class="pod" x="440" y="778" width="290" height="52"/>
+  <text class="sub-xs" x="585" y="792" font-weight="700" fill="#0f172a">Pod</text>
+  <rect class="container" x="450" y="798" width="130" height="22"/>
+  <text class="sub-xs" x="515" y="813">Container A</text>
+  <rect class="container" x="590" y="798" width="130" height="22"/>
+  <text class="sub-xs" x="655" y="813">Container B</text>
+
+  <line class="edge" x1="410" y1="862" x2="410" y2="896"/>
+  <text class="edge-text" x="425" y="882" text-anchor="start">Forwards to Pod</text>
+
+  <!-- Service -->
+  <rect class="box data" x="100" y="902" width="620" height="70"/>
+  <text class="label" x="410" y="932">Service</text>
+  <text class="sub" x="410" y="954">Service discovery &#183; in-cluster load balancing &#183; virtual IP</text>
+
+  <line class="edge" x1="410" y1="972" x2="410" y2="1004"/>
+  <text class="edge-text" x="425" y="990" text-anchor="start">Routes to Service</text>
+
+  <!-- Ingress -->
+  <rect class="box data" x="100" y="1010" width="620" height="70"/>
+  <text class="label" x="410" y="1040">Ingress</text>
+  <text class="sub" x="410" y="1062">Layer-7 entry point &#183; host/path routing</text>
+
+  <line class="edge" x1="410" y1="1080" x2="410" y2="1112"/>
+  <text class="edge-text" x="425" y="1098" text-anchor="start">HTTP / HTTPS traffic</text>
+
+  <!-- External client -->
+  <rect class="box plain" x="100" y="1118" width="620" height="58"/>
+  <text class="label" x="410" y="1153">&#128100; External User / Client</text>
+
+  <!-- Side connectors -->
+  <path class="edge-both" d="M40,700 L18,700 L18,275 L100,275"/>
+  <text class="edge-text" x="10" y="500" transform="rotate(-90 10 500)" text-anchor="middle">Register &#183; heartbeat &#183; status reports</text>
+
+  <path class="edge-both" d="M740,442 L782,442 L782,275 L720,275"/>
+  <text class="edge-text" x="800" y="360" transform="rotate(-90 800 360)" text-anchor="middle">Reads &amp; writes cluster state</text>
+</svg>
