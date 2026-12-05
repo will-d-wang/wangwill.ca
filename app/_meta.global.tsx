@@ -54,19 +54,10 @@ const globalMeta = {
   },
   projects: { type: "page", title: "Projects" },
   labs: { type: "page", title: "Labs" },
-  notes: {
-    type: "menu",
-    title: "Notes",
-    items: {
-      blog: { title: "Blog", href: "/blog" },
-      learn: { title: "Learn", href: "/docs" },
-      ai: { title: "AI for Engineering", href: "/docs/ai" },
-    },
-  },
+  blog: { type: "page", title: "Blog" },
   docs: {
     type: "page",
     title: "Learn",
-    display: "hidden",
     items: DOCS_ITEMS,
   },
   ai: {
@@ -80,7 +71,6 @@ const globalMeta = {
     title: "Field Notes",
     display: "hidden",
   },
-  blog: { type: "page", title: "Blog", display: "hidden" },
 };
 
 export default globalMeta;
