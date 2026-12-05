@@ -51,13 +51,13 @@ const globalMeta = {
       timestamp: false,
     },
   },
-  projects: { type: "page", title: "Projects" },
-  blog: { type: "page", title: "Blog" },
   docs: {
     type: "page",
     title: "Learn",
     items: DOCS_ITEMS,
   },
+  blog: { type: "page", title: "Blog" },
+  projects: { type: "page", title: "Projects" },
   ai: {
     type: "page",
     title: "AI",
