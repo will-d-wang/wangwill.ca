@@ -29,7 +29,7 @@ const topics = [
     number: "05",
     title: "AI for Engineering",
     description: "Use AI in engineering workflows, with evaluation and human review built in.",
-    href: "/ai",
+    href: "/docs/ai",
   },
 ] as const;
 
@@ -52,7 +52,7 @@ const featured = [
     href: "/labs/build-and-operate-a-service",
   },
   {
-    kind: "Field note",
+    kind: "Engineering note",
     title: "Shorten the CI feedback loop",
     description: "A practical way to reason about build duration, failure signals, and recovery time.",
     href: "/field-notes/ci-feedback-loop",
@@ -72,7 +72,7 @@ export function LearningHome() {
         <p className="learning-eyebrow">Will D. Wang · Technical learning</p>
         <h1>Learn to build and operate reliable systems.</h1>
         <p className="learning-lede">
-          Practical paths, hands-on labs, and field notes across SRE,
+          Learning paths, hands-on labs, and engineering notes across SRE,
           infrastructure, DevOps, platform engineering, and AI. Start with a
           service, then follow it from development to production operations.
         </p>
@@ -133,7 +133,7 @@ export function LearningHome() {
             <p className="learning-eyebrow">Selected reading</p>
             <h2 id="featured-heading">Put the ideas to work</h2>
           </div>
-          <Link className="learning-inline-link" href="/field-notes">All field notes →</Link>
+          <Link className="learning-inline-link" href="/blog">Read the Blog →</Link>
         </div>
         <div className="learning-featured-grid">
           {featured.map((item) => (
@@ -149,7 +149,7 @@ export function LearningHome() {
 
       <section className="learning-about" aria-labelledby="about-heading">
         <div>
-          <p className="learning-eyebrow">The person behind the notes</p>
+        <p className="learning-eyebrow">The person behind the work</p>
           <h2 id="about-heading">Hi, I’m Will D.</h2>
           <p>
             I work across DevOps and platform engineering. This site is where I
@@ -157,7 +157,7 @@ export function LearningHome() {
           </p>
         </div>
         <Link className="learning-button learning-button-secondary" href="/about">
-          More about me <span aria-hidden="true">↗</span>
+          View resume <span aria-hidden="true">↗</span>
         </Link>
       </section>
     </main>

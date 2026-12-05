@@ -8,7 +8,7 @@ const DOCS_ITEMS: MetaRecord = {
   infrastructure: "Infrastructure",
   devops: "DevOps",
   platform: "Platform Engineering",
-  ai: { display: "hidden" },
+  ai: "AI for Engineering",
   "--practice": { type: "separator", title: "Engineering practice" },
   DevSecOps: "Delivery & Operations",
   Tools: "Tools & Runbooks",
@@ -22,7 +22,7 @@ const DOCS_ITEMS: MetaRecord = {
   Hardware: "Computer Hardware",
   "--archive": { type: "separator", title: "More from the archive" },
   OMSCS: "Graduate Coursework",
-  projects: "Projects (portfolio)",
+  projects: { display: "hidden" },
 };
 
 const AI_ITEMS: MetaRecord = {
@@ -40,36 +40,47 @@ const globalMeta = {
   index: {
     type: "page",
     title: "Home",
+    display: "hidden",
     theme: {
       layout: "full",
       toc: false,
       timestamp: false,
     },
   },
+  about: {
+    type: "page",
+    title: "Resume",
+    theme: { layout: "full", toc: false, timestamp: false },
+  },
+  projects: { type: "page", title: "Projects" },
+  labs: { type: "page", title: "Labs" },
+  notes: {
+    type: "menu",
+    title: "Notes",
+    items: {
+      blog: { title: "Blog", href: "/blog" },
+      learn: { title: "Learn", href: "/docs" },
+      ai: { title: "AI for Engineering", href: "/docs/ai" },
+    },
+  },
   docs: {
     type: "page",
     title: "Learn",
+    display: "hidden",
     items: DOCS_ITEMS,
   },
   ai: {
     type: "page",
     title: "AI",
+    display: "hidden",
     items: AI_ITEMS,
-  },
-  blog: { type: "page", title: "Blog", display: "hidden" },
-  labs: {
-    type: "page",
-    title: "Labs",
   },
   "field-notes": {
     type: "page",
     title: "Field Notes",
+    display: "hidden",
   },
-  about: {
-    type: "page",
-    title: "About",
-    theme: { layout: "full", toc: false, timestamp: false },
-  },
+  blog: { type: "page", title: "Blog", display: "hidden" },
 };
 
 export default globalMeta;
