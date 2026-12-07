@@ -16,28 +16,7 @@ Model rankings change every few months, so this page is deliberately light on sp
 
 Within one vendor's family there is usually a **capability tier**: a fast/cheap model for high-volume or latency-sensitive work, a flagship model for harder reasoning, and sometimes a distinct **reasoning mode or variant** that spends more compute per answer on deliberate intermediate steps before responding. Pick the tier the task needs rather than always reaching for the largest model.
 
-```mermaid
-flowchart LR
-    subgraph Anthropic
-        C1[Fast tier] 
-        C2[Flagship / reasoning tier]
-    end
-    subgraph OpenAI
-        G1[Fast / mini tier]
-        G2[Flagship / reasoning tier]
-    end
-    subgraph Google
-        Gm1[Fast tier]
-        Gm2[Flagship tier]
-    end
-    subgraph "Open-weight"
-        OW[Llama, Mistral, DeepSeek, Qwen, etc.]
-    end
-    Anthropic --> CC["Coding agent: Claude Code"]
-    OpenAI --> CX["Coding agent: Codex"]
-    Google --> GC["Coding agent: Gemini CLI / other"]
-    OW --> SH["Self-hosted or third-party inference"]
-```
+<ModelLandscapeProviderTiers />
 
 The agent product you choose (Claude Code, Codex, or another) determines which vendor's model family and tiers you're picking from; the tier you select inside it determines capability, latency, and cost for a given task.
 
@@ -71,16 +50,7 @@ Switching the underlying model tier inside either product changes capability, la
 
 ## A practical way to choose
 
-```mermaid
-flowchart TD
-    Q1{"Is the task well-specified\nand low-risk?"} -->|Yes| Fast["Use the fast / cheap tier"]
-    Q1 -->|No| Q2{"Multi-step reasoning or\nhigh stakes (security,\narchitecture, hard bug)?"}
-    Q2 -->|Yes| Flag["Use the flagship / reasoning tier"]
-    Q2 -->|Unsure| Eval["Run a small evaluation\non real repo tasks first"]
-    Fast --> Check["Confirm current context window,\npricing, and tool-use support"]
-    Flag --> Check
-    Eval --> Check
-```
+<ModelLandscapeChoiceFlow />
 
 1. **State the task's uncertainty and consequences.** A scoped bug fix with a failing test to satisfy needs less reasoning than an open-ended "improve this system" request.
 2. **Start with the fast/cheap tier** for well-specified, low-risk edits, and reserve the flagship or reasoning tier for ambiguous, multi-step, or high-stakes work (security review, architecture decisions, debugging a hard failure).

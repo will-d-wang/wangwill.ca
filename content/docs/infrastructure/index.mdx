@@ -9,43 +9,7 @@ Infrastructure engineering creates the shared technical foundation on which prod
 
 ## Think in planes and layers
 
-```mermaid
-flowchart TB
-    subgraph Governance[Organization governance]
-        O[Organization and accounts]
-        I[Identity and policy]
-        C[Cost, audit, and compliance]
-    end
-    subgraph Control[Control plane]
-        G[Git and IaC]
-        P[Plan, policy, and approval]
-        R[Cloud and cluster APIs]
-    end
-    subgraph Data[Workload and data plane]
-        N[DNS, edge, and networks]
-        K[Compute and Kubernetes]
-        D[(Databases and storage)]
-        Q[Queues and managed services]
-    end
-    subgraph Operations[Operations plane]
-        T[Logs, metrics, traces, and audit]
-        B[Backup, recovery, and incident tooling]
-    end
-    O --> G
-    I --> P
-    C --> P
-    G --> P --> R
-    R --> N
-    R --> K
-    R --> D
-    R --> Q
-    N -. telemetry .-> T
-    K -. telemetry .-> T
-    D -. telemetry .-> T
-    Q -. telemetry .-> T
-    T --> B
-    B -. tested recovery .-> Data
-```
+<InfraIndexPlanesDiagram />
 
 Separate the **control plane**, which changes the system, from the **data plane**, which serves traffic. A control-plane outage should not immediately stop healthy workloads, and a compromised workload should not gain authority to change the foundation.
 

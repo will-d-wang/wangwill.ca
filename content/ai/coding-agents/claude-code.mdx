@@ -8,16 +8,7 @@ Claude Code has several concepts that shape a coding task. They operate at diffe
 
 ## How the pieces fit
 
-```mermaid
-flowchart TB
-    P["Prompt<br/>Task for this session"] --> S["Claude Code session<br/>Uses project guidance and skills"]
-    S --> W["Work options<br/>Delegate or use a capability"]
-    W --> R["Results<br/>Findings and tool observations return to the session"]
-    A["Subagent<br/>Separate context for bounded work"] -. delegate .-> W
-    T["Tools / MCP<br/>File, terminal, or external capabilities"] -. use .-> W
-    K["Hook<br/>Runs on a configured event"] -. watches tool events .-> T
-    H["Harness<br/>Runtime, permissions, and context management"] -. surrounds .-> S
-```
+<ClaudeCodePiecesFit />
 
 Read it from top to bottom: the **prompt** states today's task; `CLAUDE.md` guidance and a **skill** shape how Claude approaches it. The session can delegate bounded work to a **subagent** or use **tools** (including MCP tools), then incorporate their findings. A **hook** runs automatically when its configured event occurs. The **harness** provides the runtime and controls, including permissions and context management. The connections are conceptual; exact event order depends on configuration.
 

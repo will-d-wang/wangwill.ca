@@ -9,22 +9,7 @@ Platform engineering turns recurring engineering capabilities into an internal p
 
 ## Treat the platform as an interface
 
-```mermaid
-flowchart TB
-    D[Developers and product teams]
-    D -->|discover and request| X[Portal, CLI, API, and documentation]
-    X --> O[Platform orchestration]
-    O --> T[Service templates and delivery workflows]
-    O --> P[Policy, identity, secrets, and evidence]
-    O --> R[Runtime and data capabilities]
-    T --> C[Cloud and infrastructure control planes]
-    P --> C
-    R --> C
-    C --> W[Running workloads]
-    W -. health, usage, and cost .-> M[Platform telemetry]
-    X -. journey and feedback .-> M
-    M -->|priorities and SLOs| O
-```
+<PlatformInterfaceDiagram />
 
 The developer interface may be a portal, CLI, API, repository template, or documentation. The product is the dependable capability behind that interface, including support, lifecycle, security, and recovery.
 

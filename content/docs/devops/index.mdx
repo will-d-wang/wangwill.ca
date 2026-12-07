@@ -9,20 +9,7 @@ DevOps is a socio-technical operating model for moving changes from an idea to a
 
 ## Model the two delivery paths
 
-```mermaid
-flowchart TB
-    W[Idea and work item] --> C[Small code change]
-    C --> B[Build and fast tests]
-    B --> A[Immutable artifact and provenance]
-    A --> V[Policy and environment verification]
-    V --> D[Progressive deployment]
-    D --> O[Observe user outcome]
-    O -->|healthy| F[Complete rollout]
-    O -->|regression| M[Mitigate or roll back]
-    M --> H[Emergency change through same controls]
-    H --> D
-    O -. learning .-> W
-```
+<DevOpsDeliveryLoop />
 
 The normal path delivers value. The recovery path restores service when a change fails. Both need short lead time; a fast feature pipeline with a slow emergency path is not high-performing delivery.
 

@@ -8,39 +8,13 @@ AI can support work from discovery through operations, but each stage needs a di
 
 ## Place AI in the lifecycle
 
-```mermaid
-flowchart LR
-    D[Discover and define] --> A[Architecture and design]
-    A --> I[Implement]
-    I --> P[Pull request review]
-    P --> C[CI and security checks]
-    C --> R[Release]
-    R --> O[Operate and learn]
-    O -. incidents and telemetry .-> D
-    AI[AI assistance] -. research, clarify .-> D
-    AI -. compare options .-> A
-    AI -. draft, edit, explain .-> I
-    AI -. summarize, inspect diff .-> P
-    AI -. diagnose failures .-> C
-    AI -. release notes, checklists .-> R
-    AI -. triage, correlate signals .-> O
-```
+<SdlcLifecyclePlacement />
 
 At discovery, use AI to summarize evidence or identify unanswered questions; validate claims with users and source material. During design, compare options against requirements and constraints, then record the decision. During implementation, ask for a small change with explicit acceptance criteria. For release and operations, use AI to summarize or investigate signals, while automation and people retain clear ownership of irreversible decisions.
 
 ## A reviewable AI-supported pull request
 
-```mermaid
-flowchart LR
-    T[Task and acceptance criteria] --> W[Engineer and coding agent]
-    W --> D[Diff]
-    D --> V[Automated checks]
-    V -->|Pass| H[Human review]
-    V -->|Fail| F[Fix and rerun]
-    F --> V
-    H -->|Request changes| W
-    H -->|Approve| M[Merge by authorized owner]
-```
+<SdlcReviewablePr />
 
 Before implementation, state the user outcome, scope, constraints, and how success will be checked. In the pull request, make the reason for the change, behavior, tests, and remaining risks easy to review. Ask AI to summarize the diff or find likely defects, but treat those findings as additional review input. CI, security scanning, required human approval, and repository branch protections should remain authoritative gates.
 

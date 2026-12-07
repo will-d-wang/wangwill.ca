@@ -9,19 +9,7 @@ Infrastructure security reduces the likelihood and impact of misuse, compromise,
 
 ## Connect risk to evidence
 
-```mermaid
-flowchart TB
-    B[Business service and data] --> T[Threats and failure scenarios]
-    T --> R[Risk statement and treatment]
-    R --> C[Control objective]
-    C --> I[Technical and procedural implementation]
-    I --> E[Evidence source]
-    E --> A[Assessment of design and operation]
-    A -->|effective| M[Continuous monitoring]
-    A -->|gap| X[Remediation or accepted exception]
-    M -->|change or failure| R
-    X --> R
-```
+<InfraSecRiskEvidenceLoop />
 
 Do not begin with a scanner finding or framework identifier. Begin with the service, data, actors, trust boundaries, and plausible loss. A control is useful when its owner can explain which risk it reduces, where it is enforced, how failure is detected, and what evidence shows it operated.
 

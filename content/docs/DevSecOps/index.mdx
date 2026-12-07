@@ -7,16 +7,7 @@ lastReviewed: "2026-11-07"
 
 Secure delivery is a system of feedback loops rather than a sequence of scanners. A change moves from intent to source, build, test, artifact, deployment, and operation. Each stage should produce evidence, reduce a known risk, and preserve enough context to diagnose failure.
 
-```mermaid
-flowchart LR
-    P[Plan and threat model] --> C[Code and review]
-    C --> B[Build and dependencies]
-    B --> T[Test and security analysis]
-    T --> R[Artifact and provenance]
-    R --> D[Progressive deployment]
-    D --> O[Operate and observe]
-    O -. incidents and learning .-> P
-```
+<DevSecOpsLifecycle />
 
 ## Follow the lifecycle
 

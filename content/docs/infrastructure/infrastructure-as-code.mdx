@@ -9,19 +9,7 @@ Infrastructure as code (IaC) makes desired infrastructure reviewable, reproducib
 
 ## The change-control system
 
-```mermaid
-flowchart TB
-    C[Versioned configuration] --> V[Format, validate, and test]
-    V --> P[Plan against protected state]
-    P --> K[Policy and cost checks]
-    K --> R[Human review of intent and blast radius]
-    R --> A[Apply the approved plan]
-    A --> E[Cloud control plane]
-    E --> Q[Post-apply verification]
-    Q --> D[Drift and configuration monitoring]
-    D -->|expected change| C
-    D -->|unauthorized change| X[Investigate and reconcile]
-```
+<InfraIacChangeControl />
 
 The plan is a change artifact, not just console output. In an automated Terraform workflow, preserve the reviewed saved plan and apply that artifact. Creating a new plan at apply time can introduce changes that reviewers never saw. Protect plan files as sensitive because they can contain the same kinds of values found in state.
 

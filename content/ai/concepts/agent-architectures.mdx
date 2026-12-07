@@ -48,116 +48,48 @@ These patterns add useful building blocks to the control loops and coordination 
 
 The model writes code that calls tools or transforms data, then uses the execution result to decide what to do next. This is useful when a task needs flexible composition of operations, but generated code needs a constrained runtime, resource limits, and careful access to files and credentials.
 
-```mermaid
-flowchart LR
-    U[Task] --> M[Model writes code]
-    M --> S[Sandboxed runtime]
-    S --> O[Output or error]
-    O --> M
-    O --> R[Validated result]
-```
+<AgentArchCodeAct />
 
 ### Search and retrieval agent
 
 The agent searches, examines evidence, and refines its query until it has enough relevant material to answer. Unlike a single retrieval step, the search loop can adapt based on what it finds. Apply access controls during retrieval, and retain source references so results can be checked.
 
-```mermaid
-flowchart LR
-    Q[Question] --> P[Plan search]
-    P --> S[Search sources]
-    S --> E[Examine evidence]
-    E --> D{Enough evidence?}
-    D -->|No| P
-    D -->|Yes| A[Answer with sources]
-```
+<AgentArchSearchRetrieval />
 
 ### Blackboard architecture
 
 Specialized agents or services read and update a shared workspace. This supports loosely coupled contributions when several components need to build on shared results; the workspace needs ownership, conflict handling, and a clear definition of when work is complete.
 
-```mermaid
-flowchart LR
-    A[Planner] <--> B[(Shared blackboard)]
-    C[Researcher] <--> B
-    D[Analyst] <--> B
-    B --> I[Integrator]
-    I --> R[Result]
-```
+<AgentArchBlackboard />
 
 ### Critic–optimizer loop
 
 A generator proposes an output, and a critic evaluates it against explicit criteria. The optimizer revises the proposal until it passes or reaches a retry limit. A separate critic can offer a different perspective, but its judgment still needs a measurable rubric or external evidence.
 
-```mermaid
-flowchart LR
-    G[Generator] --> D[Draft]
-    D --> C[Critic checks rubric]
-    C --> V{Meets criteria?}
-    V -->|No, retry budget remains| G
-    V -->|Yes| O[Accepted output]
-    V -->|No, budget exhausted| H[Escalate or return partial]
-```
+<AgentArchCriticOptimizer />
 
 ### Generate–then–verify
 
 One component generates a result and an independent checker validates it with tests, schemas, policy rules, or cited evidence. The checker should return actionable failures, and the system should bound repair attempts rather than accept repeated self-assertion.
 
-```mermaid
-flowchart LR
-    G[Generator] --> X[Candidate]
-    X --> V[Independent verifier]
-    V --> D{Passes checks?}
-    D -->|Yes| A[Accept]
-    D -->|No| F[Failure details]
-    F --> G
-```
+<AgentArchGenerateVerify />
 
 ### Map–reduce agent
 
 The system splits a large input into independent chunks, processes each chunk, and combines the partial results. It works well for summarization or extraction over many items; chunk boundaries can lose context, so preserve identifiers and use a defined reduction strategy.
 
-```mermaid
-flowchart LR
-    I[Large input] --> M[Map into chunks]
-    M --> W1[Worker 1]
-    M --> W2[Worker 2]
-    M --> W3[Worker 3]
-    W1 --> R[Reduce and reconcile]
-    W2 --> R
-    W3 --> R
-    R --> O[Combined result]
-```
+<AgentArchMapReduce />
 
 ### Event-triggered agent
 
 An event starts a bounded agent run. The run processes the event, records its outcome, and may emit a follow-up event. Idempotency keys, retry limits, and a dead-letter or escalation path help prevent duplicate work and endless event chains.
 
-```mermaid
-flowchart LR
-    E[Event source] --> Q[Queue]
-    Q --> A[Agent handles event]
-    A --> S[Persist outcome]
-    S --> D{Follow-up needed?}
-    D -->|Yes, within limit| Q
-    D -->|No| F[Finish]
-    D -->|Limit or error| H[Dead letter or human review]
-```
+<AgentArchEventTriggered />
 
 ### Constrained, policy-driven agent
 
 A policy layer checks proposed actions before execution and may allow, deny, or request human approval. Keep enforcement outside the model's free-form instructions, use least-privilege tools, and record decisions so the boundary can be audited.
 
-```mermaid
-flowchart LR
-    M[Model proposes action] --> P[Policy enforcement]
-    P --> D{Decision}
-    D -->|Allow| T[Scoped tool]
-    D -->|Deny| R[Explain or stop]
-    D -->|Approval required| H[Human review]
-    H -->|Approve| T
-    H -->|Reject| R
-    T --> O[Record result]
-    R --> O
-```
+<AgentArchPolicyGate />
 
 These labels overlap. A useful way to classify a design is to ask what it controls: **task flow** (such as event-triggered or code-act), **coordination** (blackboard or map–reduce), **information gathering** (search and retrieval), or **validation** (critic–optimizer or generate–then-verify). A constrained policy layer can wrap any of them.

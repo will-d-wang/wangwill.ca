@@ -33,16 +33,7 @@ The event owner controls meaning and compatibility. Prefer additive schema evolu
 
 ## Design the flow and failure boundaries
 
-```mermaid
-flowchart LR
-    C[Command or user request] --> S[Service and local transaction]
-    S -->|state + outbox record| DB[(Service database)]
-    DB --> R[Outbox relay or CDC]
-    R --> B[Broker, queue, or workflow service]
-    B --> W[Consumer or worker]
-    W -->|idempotent state change| D[(Consumer database)]
-    W -. telemetry .-> O[Operations and SLOs]
-```
+<EventDrivenOutboxFlow />
 
 The database write and message publication form a classic dual-write hazard: one can succeed while the other fails. Use a transactional outbox with a relay or change-data-capture mechanism so the business change and publication intent commit together. Consumers still need idempotency: a broker can redeliver after a consumer commits its work but before it acknowledges progress. Store a processed event ID, use a natural idempotency key, or make the state transition itself safely repeatable.
 

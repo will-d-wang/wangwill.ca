@@ -8,25 +8,7 @@ An always-on agent is usually a service that stays ready to receive work, or a t
 
 ## Reference architecture
 
-```mermaid
-flowchart LR
-    S[Schedule] --> T[Trigger adapter]
-    E[Webhook or API event] --> T
-    M[Monitoring signal] --> T
-    T --> Q[(Durable queue)]
-    Q --> O[Orchestrator]
-    O --> G[Guardrails and task policy]
-    G --> A[Short-lived agent run]
-    A --> X[Scoped tools and systems]
-    X --> A
-    A --> R[Result or proposed change]
-    R --> V[Validation and approval]
-    V -->|Approved or informational| D[Deliver and record]
-    V -->|Needs decision| H[Human escalation]
-    D --> Q
-    H --> D
-    D -. logs, metrics, traces .-> Obs[Operations and audit]
-```
+<AlwaysOnArchitecture />
 
 The service listens for or receives triggers, validates and deduplicates them, and records accepted work before dispatch. A worker runs one task with a defined goal, context, tools, and limits. The worker records its result and either finishes, retries safely, or asks a person to decide. Keep trigger handling, task execution, and delivery as separate responsibilities so an agent failure does not lose the event or accidentally repeat a side effect.
 

@@ -8,20 +8,7 @@ AI agent discussions often use familiar words for different layers of a system. 
 
 ## How the pieces fit
 
-```mermaid
-flowchart TB
-    U[User task] --> H[Harness]
-    H --> C[Context and instructions]
-    C --> M[Model]
-    M --> D{Choose next step}
-    D -->|Respond| R[Final response]
-    D -->|Call tool| P[Policy and permission check]
-    P -->|Allowed| T[Tool or environment]
-    P -->|Denied or approval needed| G[Stop or request approval]
-    T --> O[Observation]
-    O --> H
-    H --> S[State, logs, and limits]
-```
+<AgentConceptsPiecesFit />
 
 The model call is one part of the system. The harness assembles context, exposes permitted tools, tracks state and limits, and decides how to handle the result. A repeated cycle of model decision, action, and observation forms an agent loop. A simple application may have no autonomous loop at all: it can send a prompt once and return the answer.
 

@@ -8,15 +8,7 @@ Codex can inspect a repository, edit files, and run local checks. Give it a clea
 
 ## How the pieces fit
 
-```mermaid
-flowchart TB
-    P["Prompt<br/>Task for this session"] --> S["Codex session<br/>Uses AGENTS.md guidance"]
-    S --> W["Work options<br/>Delegate or act directly"]
-    W --> R["Results<br/>Diff, command output, and checks"]
-    A["Subagent<br/>.codex/agents/*.toml, bounded thread"] -. delegate .-> W
-    T["Tools<br/>File, terminal, sandboxed execution"] -. use .-> W
-    H["Session / sandbox<br/>Model, permissions, and approval mode"] -. surrounds .-> S
-```
+<CodexPiecesFit />
 
 Read it top to bottom: the **prompt** states the task; `AGENTS.md` guidance shapes how Codex approaches it. The session can act directly with its **tools** or delegate a bounded piece of work to a **subagent**, then fold the result back in. The **sandbox and session** supply the model, file/network permissions, and approval mode around all of it.
 

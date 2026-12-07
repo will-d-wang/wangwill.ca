@@ -9,17 +9,7 @@ Kubernetes is a control system for declaring and reconciling workload state. Its
 
 ## Architecture
 
-```mermaid
-flowchart TB
-    U[kubectl, CI, and controllers] --> A[kube-apiserver]
-    A <--> E[(etcd)]
-    A --> S[kube-scheduler]
-    A --> C[kube-controller-manager]
-    A --> K[kubelet on each node]
-    K --> R[CRI-compatible container runtime]
-    K --> P[Pods]
-    N[Cluster networking and Service implementation] --> P
-```
+<K8sControlPlaneArchitecture />
 
 The API server authenticates and authorizes requests and persists desired state in etcd. Controllers watch objects and reconcile current state toward the specification. The scheduler assigns unscheduled Pods to nodes. A kubelet ensures assigned Pods and containers run through a Container Runtime Interface (CRI)-compatible runtime such as containerd or CRI-O.
 
