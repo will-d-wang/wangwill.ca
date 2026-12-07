@@ -15,3 +15,6 @@ out
 *.tsbuildinfo
 
 graphify-out/
+
+# Cloudflare CLI build output
+.cloudflare/
