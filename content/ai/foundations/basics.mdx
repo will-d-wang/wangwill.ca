@@ -10,14 +10,7 @@ This page defines the terms underneath "AI-assisted development" before the rest
 
 **Artificial intelligence (AI)** is the broad field of building systems that perform tasks people associate with intelligence: recognizing images, understanding language, playing games, or writing code. It covers decades of different techniques, not one product.
 
-```mermaid
-flowchart TB
-    AI[Artificial intelligence<br/>the broad field]
-    AI --> RB[Rule-based systems<br/>explicit if/then logic]
-    AI --> ML[Machine learning<br/>learns patterns from data]
-    ML --> DL[Deep learning<br/>neural networks with many layers]
-    DL --> LLM[Large language models<br/>trained on text to predict the next token]
-```
+<AIHierarchyLadder />
 
 - **Rule-based AI** follows logic that a person wrote explicitly, such as a tax calculator's bracket rules or a chess engine's hand-coded heuristics. It is predictable but brittle outside the cases its author anticipated.
 - **Machine learning (ML)** instead learns a pattern from data rather than following hand-written rules. A spam filter trained on labeled email is machine learning; so is a model that predicts housing prices from past sales.
@@ -45,15 +38,7 @@ AIMA also treats AI as inherently overlapping with other data-driven disciplines
 
 A **token** is the unit a model reads and writes — often a word piece rather than a whole word. **Inference** is the stage you actually interact with: the model is no longer learning; it is using its fixed, trained parameters to produce output for your input.
 
-```mermaid
-flowchart LR
-    C[("Large text, code,\nand image corpus")] --> P[Pretraining<br/>predict the next token]
-    P --> B[Base model]
-    B --> F[Fine-tuning<br/>instruction examples]
-    F --> A[Alignment<br/>human/model feedback, e.g. RLHF]
-    A --> D[Deployed assistant model]
-    D -. inference, no further learning .-> U[Your prompt and context]
-```
+<LLMPipelineFlow />
 
 ## What this means for how a model behaves
 
@@ -81,20 +66,7 @@ An **AI coding assistant** (such as an IDE autocomplete feature) suggests code i
 
 Both are applications of the same underlying LLM capability — predicting useful next tokens — now scoped with tools, context, and guardrails around a specific job.
 
-```mermaid
-flowchart TB
-    subgraph Model["Model (the LLM alone)"]
-        M["Predicts the next token.\nNo files, no memory, no actions by itself."]
-    end
-    subgraph Assistant["+ a thin harness = AI coding assistant"]
-        M --> IDE["Inline suggestions in your editor\nas you type"]
-    end
-    subgraph Agent["+ a full harness = coding agent"]
-        M --> T["Tools: read/edit files, run commands, search"]
-        T --> L["Loop: observe result, decide next step"]
-        L --> R["Multi-file change, tests run, iterated result"]
-    end
-```
+<ModelHarnessLadder />
 
 The model is the same kind of component in each box; the surrounding harness determines whether you get a single suggestion or a multi-step agent run.
 
