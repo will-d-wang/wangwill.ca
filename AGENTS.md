@@ -6,7 +6,7 @@ Guidance for AI agents (and humans) working in this repo. Imported by `CLAUDE.md
 
 ## What this is
 
-Personal website / portfolio for Will D. Wang — Nextra 4 (docs theme) on Next.js 16 (App Router), React 19, Tailwind v4, TypeScript. Statically exported (`output: "export"` in `next.config`) and deployed to GitHub Pages.
+Personal website / portfolio for Will D. Wang — Nextra 4 (docs theme) on Next.js 16 (App Router), React 19, Tailwind v4, TypeScript. Statically exported (`output: "export"` in `next.config`) and deployed to Cloudflare Workers Static Assets at wangwill.ca. Workers Builds watches `main`: on push it runs `pnpm build` then `cf deploy ./out` automatically, via the config in `cloudflare.config.ts`. GitHub Pages is retired.
 
 ## Toolchain (pinned — use pnpm, not npm/yarn)
 
