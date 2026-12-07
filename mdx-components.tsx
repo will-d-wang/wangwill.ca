@@ -1,6 +1,7 @@
 import { useMDXComponents as getThemeComponents } from "nextra-theme-docs";
 import { Callout, FileTree } from "nextra/components";
 import { ReliabilityControlLoop } from "./components/diagrams/ReliabilityControlLoop";
+import { RedirectTo } from "./components/RedirectTo";
 
 // Get the default MDX components
 const themeComponents = getThemeComponents();
@@ -12,5 +13,6 @@ export function useMDXComponents() {
     Callout: Callout,
     FileTree: FileTree,
     ReliabilityControlLoop,
+    RedirectTo,
   };
 }

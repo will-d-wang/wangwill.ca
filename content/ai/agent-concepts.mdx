@@ -93,7 +93,7 @@ Memory and retrieval are different: memory concerns retained state or informatio
 Suppose a coding assistant is asked to fix a failing test. The **prompt** includes the task and repository instructions. The **model** proposes reading a file. The **harness** exposes a read-only file tool and checks the proposed call. The **tool** returns the test and source code. The **loop** adds those results to context and requests the next decision. The assistant edits a file and runs the test through scoped tools.
 A **trace** records the steps, and the test result provides evidence for **evaluation** by the engineer.
 
-The [agent architectures note](/ai/agent-architectures) compares different ways to organize those decisions and actions. The [AI-assisted development field note](/field-notes/ai-assisted-development) applies the same ideas to a reviewable engineering workflow.
+The [agent architectures note](/ai/agent-architectures) compares different ways to organize those decisions and actions. The [AI-assisted development field note](/blog/ai-assisted-development) applies the same ideas to a reviewable engineering workflow.
 
 ## Claude Code as a concrete example
 

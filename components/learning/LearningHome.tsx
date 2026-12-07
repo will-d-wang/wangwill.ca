@@ -41,7 +41,7 @@ const path = [
   },
   { title: "Automate the change path", href: "/docs/Tools/CICD/github-actions" },
   { title: "Observe its behavior", href: "/docs/DevSecOps/process/7.monitor" },
-  { title: "Improve the feedback loop", href: "/field-notes/ci-feedback-loop" },
+  { title: "Improve the feedback loop", href: "/blog/ci-feedback-loop" },
 ] as const;
 
 const featured = [
@@ -55,7 +55,7 @@ const featured = [
     kind: "Engineering note",
     title: "Shorten the CI feedback loop",
     description: "A practical way to reason about build duration, failure signals, and recovery time.",
-    href: "/field-notes/ci-feedback-loop",
+    href: "/blog/ci-feedback-loop",
   },
   {
     kind: "Reference notes",
