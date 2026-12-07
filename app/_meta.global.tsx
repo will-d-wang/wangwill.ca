@@ -30,19 +30,6 @@ const DOCS_ITEMS: MetaRecord = {
   projects: { display: "hidden" },
 };
 
-const AI_ITEMS: MetaRecord = {
-  index: "Overview",
-  basics: "AI, ML, and LLMs",
-  "model-landscape": "Comparing AI Models",
-  "agent-concepts": "Agent Concepts",
-  "claude-code": "Claude Code",
-  codex: "Codex",
-  "agent-architectures": "Agent Architectures",
-  "ai-sdlc-pr": "AI Across the SDLC and PRs",
-  "always-on-agents": "Always-on Agents",
-  "agent-autoloop": "Agent Autoloop Study",
-};
-
 const globalMeta = {
   index: {
     type: "page",
@@ -65,7 +52,6 @@ const globalMeta = {
     type: "page",
     title: "AI",
     display: "hidden",
-    items: AI_ITEMS,
   },
   labs: { type: "page", title: "Labs", display: "hidden" },
   "field-notes": {
