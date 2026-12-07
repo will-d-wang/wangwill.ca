@@ -1,0 +1,88 @@
+---
+description: How to compare AI model families, tiers, and providers, and how that choice affects a coding agent.
+---
+
+# Comparing AI Models
+
+Model rankings change every few months, so this page is deliberately light on specific benchmark numbers that will go stale. Use it for the dimensions that stay useful and the live sources to check for a current answer; see [AI, Machine Learning, and LLMs](/ai/basics) first if any term here is unfamiliar.
+
+## Families you will see referenced
+
+| Category | Examples | Typical access |
+| --- | --- | --- |
+| **Proprietary frontier models** | Anthropic's Claude family, OpenAI's GPT family, Google's Gemini family | Vendor API, vendor console/chat app, or a coding agent built on top (Claude Code, Codex, Gemini CLI) |
+| **Open-weight models** | Meta's Llama family, Mistral, DeepSeek, Alibaba's Qwen | Download and self-host, or use through a third-party inference provider |
+| **Specialized or distilled models** | Smaller or task-tuned variants of the above (fast, cheap, sometimes offline-capable) | Often bundled as a "fast" or "mini" tier alongside a vendor's flagship model |
+
+Within one vendor's family there is usually a **capability tier**: a fast/cheap model for high-volume or latency-sensitive work, a flagship model for harder reasoning, and sometimes a distinct **reasoning mode or variant** that spends more compute per answer on deliberate intermediate steps before responding. Pick the tier the task needs rather than always reaching for the largest model.
+
+```mermaid
+flowchart LR
+    subgraph Anthropic
+        C1[Fast tier] 
+        C2[Flagship / reasoning tier]
+    end
+    subgraph OpenAI
+        G1[Fast / mini tier]
+        G2[Flagship / reasoning tier]
+    end
+    subgraph Google
+        Gm1[Fast tier]
+        Gm2[Flagship tier]
+    end
+    subgraph "Open-weight"
+        OW[Llama, Mistral, DeepSeek, Qwen, etc.]
+    end
+    Anthropic --> CC["Coding agent: Claude Code"]
+    OpenAI --> CX["Coding agent: Codex"]
+    Google --> GC["Coding agent: Gemini CLI / other"]
+    OW --> SH["Self-hosted or third-party inference"]
+```
+
+The agent product you choose (Claude Code, Codex, or another) determines which vendor's model family and tiers you're picking from; the tier you select inside it determines capability, latency, and cost for a given task.
+
+## Dimensions worth comparing
+
+| Dimension | What to check | Why it matters for coding work |
+| --- | --- | --- |
+| **Capability / reasoning tier** | Does the provider offer a fast tier and a higher-reasoning tier? | Multi-step debugging, architecture tradeoffs, and security review benefit from a reasoning-tier model; small, well-specified edits often do not need one. |
+| **Context window** | Maximum input (and output) tokens the model can use in one call. | A large refactor or whole-repository question needs enough context window, or a harness that retrieves and summarizes instead of pasting everything in. |
+| **Latency and cost** | Price per input/output token, and typical response time for the tier. | A tight feedback loop (inline suggestions, CI-triggered checks) needs a fast, cheap tier; a one-off deep investigation can afford a slower, pricier one. |
+| **Tool use / agentic ability** | Does the model reliably call tools, follow multi-step plans, and recover from a failed tool call? | This is the capability a coding agent harness depends on most; it is not the same as raw knowledge or chat quality. |
+| **Multimodality** | Can it take images, diagrams, or audio as input? | Useful for debugging from a screenshot, reading a design mock, or reviewing a UI diff. |
+| **Safety, data handling, and enterprise controls** | Data retention and training-use policy, audit logs, access controls, content filtering. | Matters once you connect a model to real repositories, credentials, or customer data — see the [enterprise guide to securing coding agents](https://claude.com/blog/enterprise-guide-to-securing-coding-agents). |
+| **Deployment model** | Vendor-hosted API only, or weights you can self-host and fine-tune. | Open-weight models trade convenience for control: you can run them air-gapped or fine-tune them, but you own the serving infrastructure and safety tuning. |
+
+## Where to check current standings
+
+Public benchmarks move fast and vendors report numbers inconsistently, so verify claims against a live source rather than any fixed table:
+
+- **[SWE-bench](https://www.swebench.com/)** — a widely cited benchmark for resolving real GitHub issues; a common reference point for "which model is best at agentic coding" claims.
+- **[LMArena](https://lmarena.ai/)** — a crowdsourced, head-to-head preference leaderboard across many models and task categories.
+- **Each vendor's own model and pricing pages** — the authoritative source for current context-window limits, pricing, and release notes: see the [Claude docs](https://code.claude.com/docs/en), the [OpenAI model and Codex docs](https://developers.openai.com/codex/codex-manual), and Google's Gemini documentation.
+
+Treat any single benchmark as one signal. A model that leads a general leaderboard is not guaranteed to be the best fit for your repository's language, size, or the specific task (bug fix vs. greenfield feature vs. security review) — see [AI agent architectures](/ai/agent-architectures#how-to-choose) for how task uncertainty and consequences should drive the choice of pattern, not just model.
+
+## How this maps to the coding agents on this site
+
+[Claude Code](/ai/claude-code) runs on Anthropic's Claude models, and [Codex](/ai/codex) runs on OpenAI's GPT/Codex-tuned models. Both are **harnesses**: the agentic behavior (reading your repo, proposing diffs, running tests, delegating to subagents) comes from the surrounding product, not from the model alone.
+
+Switching the underlying model tier inside either product changes capability, latency, and cost, but the harness concepts — subagents, hooks, permissions, project instructions — stay the same. See [Prompts, agents, loops, and harnesses](/ai/agent-concepts) for that distinction.
+
+## A practical way to choose
+
+```mermaid
+flowchart TD
+    Q1{"Is the task well-specified\nand low-risk?"} -->|Yes| Fast["Use the fast / cheap tier"]
+    Q1 -->|No| Q2{"Multi-step reasoning or\nhigh stakes (security,\narchitecture, hard bug)?"}
+    Q2 -->|Yes| Flag["Use the flagship / reasoning tier"]
+    Q2 -->|Unsure| Eval["Run a small evaluation\non real repo tasks first"]
+    Fast --> Check["Confirm current context window,\npricing, and tool-use support"]
+    Flag --> Check
+    Eval --> Check
+```
+
+1. **State the task's uncertainty and consequences.** A scoped bug fix with a failing test to satisfy needs less reasoning than an open-ended "improve this system" request.
+2. **Start with the fast/cheap tier** for well-specified, low-risk edits, and reserve the flagship or reasoning tier for ambiguous, multi-step, or high-stakes work (security review, architecture decisions, debugging a hard failure).
+3. **Check the current context window and pricing** against the task's input size and your budget — these change between releases.
+4. **Verify with your own evaluation**, not a leaderboard alone: run a small, representative set of your repository's real tasks through the candidate models or tiers before committing a team workflow to one. See [evaluation](/ai/agent-concepts#related-terms) in the agent-concepts glossary for what a repeatable evaluation needs.

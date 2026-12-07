@@ -32,9 +32,11 @@ const DOCS_ITEMS: MetaRecord = {
 
 const AI_ITEMS: MetaRecord = {
   index: "Overview",
+  basics: "AI, ML, and LLMs",
+  "model-landscape": "Comparing AI Models",
+  "agent-concepts": "Agent Concepts",
   "claude-code": "Claude Code",
   codex: "Codex",
-  "agent-concepts": "Agent Concepts",
   "agent-architectures": "Agent Architectures",
   "ai-sdlc-pr": "AI Across the SDLC and PRs",
   "always-on-agents": "Always-on Agents",

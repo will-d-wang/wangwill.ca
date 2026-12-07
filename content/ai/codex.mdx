@@ -6,6 +6,20 @@ description: A practical guide to Codex project instructions and subagents, with
 
 Codex can inspect a repository, edit files, and run local checks. Give it a clear task, the constraints that matter, and a way to verify the result. For a repeated repository workflow, put the shared guidance in `AGENTS.md` so future tasks start with the same rules. See the [Codex CLI guide](https://learn.chatgpt.com/docs/codex/cli) and [AGENTS.md guide](https://learn.chatgpt.com/docs/agent-configuration/agents-md) in the official OpenAI documentation.
 
+## How the pieces fit
+
+```mermaid
+flowchart TB
+    P["Prompt<br/>Task for this session"] --> S["Codex session<br/>Uses AGENTS.md guidance"]
+    S --> W["Work options<br/>Delegate or act directly"]
+    W --> R["Results<br/>Diff, command output, and checks"]
+    A["Subagent<br/>.codex/agents/*.toml, bounded thread"] -. delegate .-> W
+    T["Tools<br/>File, terminal, sandboxed execution"] -. use .-> W
+    H["Session / sandbox<br/>Model, permissions, and approval mode"] -. surrounds .-> S
+```
+
+Read it top to bottom: the **prompt** states the task; `AGENTS.md` guidance shapes how Codex approaches it. The session can act directly with its **tools** or delegate a bounded piece of work to a **subagent**, then fold the result back in. The **sandbox and session** supply the model, file/network permissions, and approval mode around all of it.
+
 ## Delegate independent work
 
 Ask Codex directly when you want a subagent to handle a bounded part of a larger task. For example:
@@ -37,5 +51,12 @@ Read the final diff, exercise the changed behavior, and run the repository's che
 ## Official manuals
 
 - [Codex CLI — OpenAI documentation](https://learn.chatgpt.com/docs/codex/cli)
+- [Codex manual — OpenAI developer documentation](https://developers.openai.com/codex/codex-manual)
+- [Codex quickstart — OpenAI developer documentation](https://developers.openai.com/codex/quickstart)
 - [Custom instructions with AGENTS.md — OpenAI documentation](https://learn.chatgpt.com/docs/agent-configuration/agents-md)
 - [Subagents and custom agents — OpenAI documentation](https://learn.chatgpt.com/docs/agent-configuration/subagents)
+
+## Recent articles on using Codex
+
+- [How to start with Codex — OpenAI Academy](https://openai.com/academy/codex-how-to-start): setting up Codex, starting a first project, and moving to real tasks.
+- [How OpenAI uses Codex — OpenAI](https://openai.com/business/guides-and-resources/how-openai-uses-codex/): use cases and practices from OpenAI's own engineering teams, including code understanding, refactors, migrations, and test coverage.
