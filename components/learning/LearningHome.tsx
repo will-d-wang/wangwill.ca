@@ -29,7 +29,7 @@ const topics = [
     number: "05",
     title: "AI for Engineering",
     description: "Use AI in engineering workflows, with evaluation and human review built in.",
-    href: "/docs/ai",
+    href: "/ai",
   },
 ] as const;
 

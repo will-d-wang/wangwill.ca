@@ -1,9 +1,5 @@
 export default {
-  index: "Overview",
-  foundations: "Foundations",
-  concepts: "Agent Concepts",
-  "coding-agents": "Coding Agents",
-  practice: "Applied Practice",
+  index: { display: "hidden" },
   basics: { display: "hidden" },
   "model-landscape": { display: "hidden" },
   "agent-concepts": { display: "hidden" },
@@ -13,4 +9,8 @@ export default {
   "ai-sdlc-pr": { display: "hidden" },
   "always-on-agents": { display: "hidden" },
   "agent-autoloop": { display: "hidden" },
+  foundations: { display: "hidden" },
+  concepts: { display: "hidden" },
+  "coding-agents": { display: "hidden" },
+  practice: { display: "hidden" },
 };

@@ -11,8 +11,6 @@ const DOCS_ITEMS: MetaRecord = {
   sre: "SRE",
   infrastructure: "Cloud Engineering",
   platform: "Platform Engineering",
-  "--ai": { type: "separator", title: "AI" },
-  ai: "AI for Engineering",
   "--practice": { type: "separator", title: "Engineering practice" },
   DevSecOps: "Delivery & Operations",
   Tools: "Tools & Runbooks",
@@ -28,6 +26,7 @@ const DOCS_ITEMS: MetaRecord = {
   "--archive": { type: "separator", title: "More from the archive" },
   OMSCS: "Graduate Coursework",
   projects: { display: "hidden" },
+  ai: { display: "hidden" },
 };
 
 const globalMeta = {
@@ -46,13 +45,12 @@ const globalMeta = {
     title: "Learn",
     items: DOCS_ITEMS,
   },
-  blog: { type: "page", title: "Blog" },
-  projects: { type: "page", title: "Projects" },
   ai: {
     type: "page",
     title: "AI",
-    display: "hidden",
   },
+  blog: { type: "page", title: "Blog" },
+  projects: { type: "page", title: "Projects" },
   labs: { type: "page", title: "Labs", display: "hidden" },
   "field-notes": {
     type: "page",
