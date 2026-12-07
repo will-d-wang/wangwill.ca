@@ -24,6 +24,17 @@ flowchart TB
 - **Deep learning** is machine learning using neural networks with many layers. It became practical once enough data, compute, and training techniques existed, and it now underlies most modern AI products, including language and image models.
 - **Large language models (LLMs)** are deep learning models trained on large amounts of text to predict the next piece of text given what came before. That one capability, applied at scale, produces behavior that looks like writing, reasoning, summarizing, translating, and following instructions.
 
+Stuart Russell and Peter Norvig's *Artificial Intelligence: A Modern Approach* (AIMA), the field's standard textbook, frames "AI" along two axes rather than one: whether a system is judged against **human** behavior or an **ideal rational** standard, and whether that judgment is about its **thought process** or its **behavior**. That gives four historical schools of thought:
+
+| | Judged on thinking | Judged on acting |
+| --- | --- | --- |
+| **Like a human** | Cognitive modeling — does the system's reasoning resemble how people think? | The Turing test — can the system's behavior pass for a human's? |
+| **Like an ideal rational agent** | "Laws of thought" — does the system reason according to formal logic? | Rational agents — does the system act to achieve the best expected outcome? AIMA adopts this as its working definition of AI. |
+
+AIMA also treats AI as inherently overlapping with other data-driven disciplines rather than sitting in a clean hierarchy underneath them — in practice, the rule-based/ML/deep-learning/LLM progression above exists inside the broader, overlapping fields of data science and big data:
+
+<AIDataScienceVenn />
+
 ## How an LLM is built, in three stages
 
 | Stage | What happens | Why it matters |
