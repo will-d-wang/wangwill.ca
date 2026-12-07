@@ -1,0 +1,97 @@
+---
+description: Plain-language definitions of AI, machine learning, and large language models, and how they connect to AI-assisted coding.
+---
+
+# AI, Machine Learning, and LLMs: the Basics
+
+This page defines the terms underneath "AI-assisted development" before the rest of this section gets specific. If you already know what a large language model is, skip to [Comparing AI models](/docs/ai/foundations/model-landscape) or [Prompts, agents, loops, and harnesses](/docs/ai/concepts/agent-concepts).
+
+## What "AI" means here
+
+**Artificial intelligence (AI)** is the broad field of building systems that perform tasks people associate with intelligence: recognizing images, understanding language, playing games, or writing code. It covers decades of different techniques, not one product.
+
+```mermaid
+flowchart TB
+    AI[Artificial intelligence<br/>the broad field]
+    AI --> RB[Rule-based systems<br/>explicit if/then logic]
+    AI --> ML[Machine learning<br/>learns patterns from data]
+    ML --> DL[Deep learning<br/>neural networks with many layers]
+    DL --> LLM[Large language models<br/>trained on text to predict the next token]
+```
+
+- **Rule-based AI** follows logic that a person wrote explicitly, such as a tax calculator's bracket rules or a chess engine's hand-coded heuristics. It is predictable but brittle outside the cases its author anticipated.
+- **Machine learning (ML)** instead learns a pattern from data rather than following hand-written rules. A spam filter trained on labeled email is machine learning; so is a model that predicts housing prices from past sales.
+- **Deep learning** is machine learning using neural networks with many layers. It became practical once enough data, compute, and training techniques existed, and it now underlies most modern AI products, including language and image models.
+- **Large language models (LLMs)** are deep learning models trained on large amounts of text to predict the next piece of text given what came before. That one capability, applied at scale, produces behavior that looks like writing, reasoning, summarizing, translating, and following instructions.
+
+## How an LLM is built, in three stages
+
+| Stage | What happens | Why it matters |
+| --- | --- | --- |
+| **Pretraining** | The model repeatedly predicts the next token across a very large text (and often code and image) corpus, adjusting billions of parameters to reduce prediction error. | This is where most of the model's knowledge and language ability comes from. It is also where its training cutoff and any gaps or biases in the source data originate. |
+| **Fine-tuning / instruction tuning** | The pretrained model is further trained on examples of instructions paired with good responses, teaching it to follow requests rather than just continue text. | Turns a raw next-token predictor into something that behaves like an assistant. |
+| **Alignment (e.g., RLHF)** | Human or model-generated feedback ranks candidate responses; the model is adjusted to prefer the better-ranked ones. | Shapes tone, refusals, and preference for helpful, honest, and safe behavior. It does not make the model correct — it makes it more likely to behave as intended. |
+
+A **token** is the unit a model reads and writes — often a word piece rather than a whole word. **Inference** is the stage you actually interact with: the model is no longer learning; it is using its fixed, trained parameters to produce output for your input.
+
+```mermaid
+flowchart LR
+    C[("Large text, code,\nand image corpus")] --> P[Pretraining<br/>predict the next token]
+    P --> B[Base model]
+    B --> F[Fine-tuning<br/>instruction examples]
+    F --> A[Alignment<br/>human/model feedback, e.g. RLHF]
+    A --> D[Deployed assistant model]
+    D -. inference, no further learning .-> U[Your prompt and context]
+```
+
+## What this means for how a model behaves
+
+- **A model has no persistent memory of your conversation across sessions** unless a surrounding system stores and re-supplies it. See [context window](/docs/ai/concepts/agent-concepts#context-window) for the limit on how much it can consider in one call.
+- **A model can state something fluent and wrong.** This is usually called **hallucination**: the model produces plausible-sounding text that is not grounded in fact or in the provided context. Treat unfamiliar claims, API names, and version-specific details as things to verify, not assume.
+- **A model's knowledge has a cutoff.** Training data has an end date; anything after that is unknown to the model unless it is supplied through context or a tool such as search. This is why coding agents pair a model with tools that can read your actual repository instead of relying on memory of "typical" code.
+- **A model does not act on its own.** By itself, a model takes text in and produces text out. The ability to read files, run commands, or call APIs comes from the **harness** built around it — see [Prompts, agents, loops, and harnesses](/docs/ai/concepts/agent-concepts) for how that system is structured.
+
+## A short glossary
+
+| Term | Plain-language definition |
+| --- | --- |
+| **Generative AI** | Models that produce new content — text, code, images, audio — rather than only classifying or scoring existing input. LLMs are the text/code branch of generative AI. |
+| **Prompt** | The input you give a model for one call, including instructions, examples, and context. |
+| **Fine-tuning** | Further training a pretrained model on a narrower dataset to specialize its behavior. |
+| **Parameters** | The internal numeric values a model learns during training; "70B parameters" describes model size, not necessarily quality. |
+| **Multimodal** | A model that accepts or produces more than one kind of content, such as text and images. |
+| **Reasoning model** | A model variant tuned or run to produce extended intermediate reasoning before answering, often at higher latency and cost, usually for harder problems. |
+| **Open-weight model** | A model whose trained parameters are published for anyone to run, fine-tune, or self-host (e.g., Llama, Mistral, DeepSeek), as opposed to a proprietary model served only through a vendor's API. |
+| **Chatbot vs. assistant vs. agent** | A **chatbot** answers in conversation. An **assistant** is a chatbot scoped to help with tasks, often with tools. An **agent** goes further: it can take multiple actions toward a goal using tools and observations, not just respond once. See [agent concepts](/docs/ai/concepts/agent-concepts#agent) for the fuller definition. |
+
+## Where "AI-assisted coding" fits
+
+An **AI coding assistant** (such as an IDE autocomplete feature) suggests code inline as you type. A **coding agent** (such as [Claude Code](/docs/ai/coding-agents/claude-code) or [Codex](/docs/ai/coding-agents/codex)) goes further: given a task, it can read your repository, propose and make multi-file edits, run tests or commands, and iterate on the result. The "harness" concepts from this section's other pages describe how that works.
+
+Both are applications of the same underlying LLM capability — predicting useful next tokens — now scoped with tools, context, and guardrails around a specific job.
+
+```mermaid
+flowchart TB
+    subgraph Model["Model (the LLM alone)"]
+        M["Predicts the next token.\nNo files, no memory, no actions by itself."]
+    end
+    subgraph Assistant["+ a thin harness = AI coding assistant"]
+        M --> IDE["Inline suggestions in your editor\nas you type"]
+    end
+    subgraph Agent["+ a full harness = coding agent"]
+        M --> T["Tools: read/edit files, run commands, search"]
+        T --> L["Loop: observe result, decide next step"]
+        L --> R["Multi-file change, tests run, iterated result"]
+    end
+```
+
+The model is the same kind of component in each box; the surrounding harness determines whether you get a single suggestion or a multi-step agent run.
+
+## Where to go next
+
+- **[Comparing AI models](/docs/ai/foundations/model-landscape)** — how major model families and tiers differ, and how to pick one for a task.
+- **[Prompts, agents, loops, and harnesses](/docs/ai/concepts/agent-concepts)** — the vocabulary for how a model becomes a working agent.
+- **[Claude Code: concepts and architecture](/docs/ai/coding-agents/claude-code)** and **[Codex: project instructions and subagents](/docs/ai/coding-agents/codex)** — concrete coding agents built on these ideas.
+- **[Use AI-assisted development with clear checks](/blog/ai-assisted-development)** — a reviewable workflow for applying any of this to real engineering work.
+
+For the academic foundations (search, knowledge representation, planning, and learning as a field of study), see the [artificial intelligence course notes](/docs/OMSCS/CS6601-Artificial-Intelligence/1.Search).
