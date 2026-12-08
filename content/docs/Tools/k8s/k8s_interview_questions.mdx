@@ -1,0 +1,195 @@
+---
+description: Staff-level Kubernetes interview questions on DNS, reconciliation, local storage, latency triage, runtime security, and autoscaling.
+lastReviewed: "2026-12-07"
+---
+
+# Kubernetes Interview Questions
+
+These go past `kubectl` syntax recall. Each one is paired with the follow-up an interviewer uses to find
+out whether you understand the control loop underneath the command, not just the command itself.
+
+## 1. How does DNS resolution work inside a pod?
+
+A pod's `/etc/resolv.conf` is populated by the kubelet from the pod's `dnsPolicy` (`ClusterFirst` by
+default). It points `nameserver` at the `kube-dns`/CoreDNS Service ClusterIP, not at a specific CoreDNS
+pod, so DNS traffic goes through the same Service load-balancing as everything else. The `search` list
+is `<namespace>.svc.cluster.local`, `svc.cluster.local`, `cluster.local`, then the node's own search
+domains, and `ndots` defaults to 5.
+
+That `ndots:5` default is the detail that trips people up: any name with fewer than 5 dots (which is
+almost every name, including most external FQDNs like `api.stripe.com`) gets every search suffix tried
+before the bare name, multiplying DNS queries and adding latency. It's a common, silent tax on
+outbound calls, and the standard fix is either appending a trailing dot to external FQDNs or setting
+`dnsConfig.options` to lower `ndots` for pods that make a lot of external calls.
+
+**First thing to check when a Service isn't reachable by name:**
+
+1. `kubectl get endpoints <service>` — if it's empty, the Service's selector isn't matching any pod
+   labels, or the matching pods aren't Ready. This is the single most common cause and has nothing to
+   do with DNS.
+2. Confirm CoreDNS pods are `Running` and not `CrashLoopBackOff` — `kubectl -n kube-system get pods -l k8s-app=kube-dns`.
+3. `kubectl exec` into a pod and `cat /etc/resolv.conf`, then `nslookup <service>.<namespace>.svc.cluster.local`
+   directly against the CoreDNS ClusterIP to separate "DNS is broken" from "DNS resolves fine, the
+   Service has no healthy backends."
+4. Check for a NetworkPolicy blocking UDP/TCP port 53 to kube-system, which looks exactly like "DNS is
+   down" from the caller's side.
+
+## 2. Walk through the controller manager's role during a Deployment
+
+This is really two separate, chained control loops, and naming both is what separates "I've read the
+docs" from "I've debugged this."
+
+**Deployment controller:** watches Deployment objects. When the pod template changes (a new image, for
+example), it does not mutate pods in place — it creates a new ReplicaSet with a hash of the new template,
+and starts shifting replica counts from the old ReplicaSet to the new one according to the rollout
+strategy (`maxSurge` / `maxUnavailable` for `RollingUpdate`). It keeps old ReplicaSets around, scaled to
+zero, up to `revisionHistoryLimit`, which is what `kubectl rollout undo` rolls back to.
+
+**ReplicaSet controller:** a separate reconciliation loop that only cares about one thing — does the
+number of pods matching this ReplicaSet's label selector equal `spec.replicas`? It does not track pods
+by name or identity; it counts matching labels and creates or deletes pods to close the gap. This is
+why label selector immutability matters and why a pod that loses its labels (manually edited) gets
+treated as "missing" and replaced, while the orphaned pod is abandoned, not deleted, unless something
+else owns it.
+
+Both loops are **level-triggered, not edge-triggered**: they don't act once on a change event and stop.
+They continuously diff desired state (the spec) against observed state (what the API server reports)
+and re-queue work on every resync interval, which is exactly why Kubernetes self-heals drift — a pod
+deleted by hand is simply recreated on the next reconciliation pass, with no special-casing for "this
+was deleted by a human."
+
+Garbage collection between the two is done through `ownerReferences`, not naming conventions: deleting
+a Deployment cascades to its ReplicaSets and their pods because each object in the chain points at its
+owner's UID, and the garbage collector walks that graph.
+
+## 3. What happens if a node with local storage gets autoscaled down?
+
+Local storage — `hostPath` or a local `PersistentVolume` backed by node-local disk — is physically tied
+to that one node. Nothing in Kubernetes migrates the bytes when the node goes away. If a cluster
+autoscaler (or Karpenter) decides the node is underutilized and drains it, any pod depending on that
+local volume either fails to reschedule (the PV's node affinity pins it to a node that no longer
+exists) or reschedules successfully with a brand-new, empty volume — silently dropping the old data.
+
+This is the scenario behind most real "we lost prod data" stories: a stateful workload (often a
+self-managed database, cache, or message queue) was run on local NVMe/SSD for performance, without
+app-level replication, and without anyone marking the node as unsafe to evict. The autoscaler did
+exactly what it was told — remove underused capacity — and nobody told it that "my only data copy is
+there."
+
+Mitigations, roughly in order of robustness:
+
+- Prefer network-attached CSI volumes that can reattach to a different node over local storage for
+  anything you can't afford to lose, unless the performance delta is proven to matter.
+- If local storage is required, replicate at the application layer (Kafka replication factor,
+  Cassandra/etcd quorum) so losing one node's disk is a non-event, not an incident.
+- Annotate pods that must not be casually evicted with
+  `cluster-autoscaler.kubernetes.io/safe-to-evict: "false"`, and back them with a PodDisruptionBudget —
+  but understand this only slows the autoscaler down, it doesn't replicate your data.
+- Treat "node with local storage" and "node the autoscaler is free to remove" as mutually exclusive by
+  default, and require an explicit decision to combine them.
+
+## 4. Post-deploy, latency spikes for 30% of users — no errors, no logs, no alerts
+
+No errors and no logs is itself the strongest signal here: it rules out application-level exceptions
+and points at something infrastructural — resource contention, network topology, or connection
+behavior — that never surfaces as a log line.
+
+**Step 1 — correlate the 30% to the rollout, not to users.** Check `kubectl rollout status` and the
+new ReplicaSet's pod count as a percentage of total. If it's roughly 30%, the "30% of users" framing is
+almost certainly "100% of requests that happened to land on a new pod." That reframes the whole
+investigation from "what's wrong with these users" to "what's different about the new pods."
+
+**Step 2 — check infrastructure signals the app never logs.** CPU throttling from cgroup limits
+(`container_cpu_cfs_throttled_seconds_total` in cAdvisor/Prometheus) is the single most common cause of
+silent latency: the process isn't erroring, it's just being paused by the kernel. Alongside that, check
+whether the new pods landed in a different AZ or node pool than the old ones, adding a real network hop
+to a dependency that used to be same-zone.
+
+**Step 3 — compare golden signals pod-by-pod, not service-wide.** A service-level p99 can look "fine"
+while a cold subset of pods is slow, if the slow subset is a minority. Break latency down by pod or by
+ReplicaSet revision (not just by endpoint) to see whether it's uniformly distributed or concentrated.
+Common concentrated causes: connection pools/keep-alives that have to warm up from zero on new pods,
+JIT/cache warm-up, or stale `kube-proxy` iptables/IPVS rules briefly routing some traffic to
+not-yet-ready endpoints during the rollout window.
+
+The throughline: silent latency with zero errors is a resource or topology problem until proven
+otherwise, not a bug in the new code.
+
+## 5. How do you enforce runtime security in Kubernetes?
+
+PodSecurityPolicy is gone (removed in 1.25); its replacement, **Pod Security Admission (PSA)**, is a
+built-in, namespace-labeled admission control with three levels — `privileged`, `baseline`,
+`restricted` — that blocks pod specs violating the level (privileged containers, host namespaces,
+non-restricted `hostPath`, and so on). That's the floor, not the whole answer.
+
+A real runtime security posture layers four distinct controls, because each one covers a different
+failure mode:
+
+- **Admission-time policy:** PSA for the baseline, plus OPA/Gatekeeper or Kyverno for anything
+  organization-specific — allowed registries, required labels, mandatory resource limits, image
+  signature verification. This is "stop the bad spec from ever being created."
+- **Kernel-level confinement:** seccomp profiles (restrict syscalls), AppArmor or SELinux profiles,
+  read-only root filesystems, and `runAsNonRoot`. This is "even if the container is compromised, limit
+  what it can do."
+- **Runtime anomaly detection:** Falco, or eBPF-based tooling like Cilium Tetragon, watching actual
+  syscalls and process trees for behavior that doesn't match what the container normally does — a shell
+  spawned inside a pod that never spawns shells, for instance. This is "notice when the first two layers
+  were bypassed."
+- **Network segmentation:** NetworkPolicy (or a CNI's richer equivalent) to contain east-west movement,
+  so a compromised pod can't freely reach every other Service in the cluster.
+
+"Image scanning at build time, and otherwise hoping" is the gap this question is probing for — it
+catches known CVEs in dependencies but says nothing about what happens once a workload is actually
+running and compromised.
+
+## 6. HPA vs VPA vs Karpenter — when would you NOT use each?
+
+**HPA** scales replica count off CPU, memory, or custom/external metrics. Don't reach for it when the
+workload isn't actually horizontally scalable (a singleton leader, a stateful process that can't split
+work across replicas), or when the driving metric is noisy enough to cause scale-up/scale-down
+thrashing — a metric with high short-term variance needs a stabilization window or a steadier proxy
+metric, not just more HPA replicas.
+
+**VPA** adjusts a pod's resource requests/limits, and in `Auto` mode applies that by evicting and
+recreating the pod — which is disruptive, not a hot patch. Avoid `Auto` mode on latency-sensitive
+singletons where any restart is visible. More subtly, don't run VPA and HPA against the *same* metric
+(CPU) on the same workload: HPA scales replica count based on utilization relative to the request, and
+VPA changing the request out from under it changes the utilization ratio HPA is reading, which can
+produce a feedback loop instead of two independent, well-behaved controllers.
+
+**Karpenter** provisions and right-sizes *nodes* directly against pending pod scheduling requirements,
+rather than scaling pre-defined node groups. Don't reach for it where node composition must stay within
+a pre-approved, audited set of instance types or AMIs for compliance reasons that Karpenter's
+flexibility works against, or where existing tooling is already deeply integrated with managed node
+groups and the migration cost isn't justified by the bin-packing gains.
+
+**Simulating HPA behavior in staging:** mirror production's resource `requests` (HPA math is a ratio
+against the request, so staging pods sized differently will react at different thresholds), point the
+same custom-metrics adapter configuration at staging, and drive synthetic load with something like `k6`
+or `vegeta` while watching `kubectl get hpa -w`. Temporarily shortening the stabilization windows speeds
+up iteration, but revert them before calling the test representative of production.
+
+## 7. Tell me about the last Kubernetes outage you debugged
+
+What this question is actually checking for is whether there's a postmortem artifact at all — the
+absence of one is the real answer, regardless of how good the war story sounds. A strong response has a
+specific shape:
+
+- **Timeline:** when the first signal fired, when it was acknowledged, when the blast radius was
+  understood, when mitigation landed, when root cause was found — kept separate, because "time to
+  mitigate" and "time to root cause" are different numbers with different levers.
+- **Blast radius, stated precisely:** which Services, which percentage of traffic, which dependent
+  teams — not "it was bad for a while."
+- **Mitigation vs. root cause, named as different things:** what stopped the bleeding (rollback, scale
+  up, traffic shift) versus what was actually broken (a bad reconciliation edge case, a quota limit, a
+  dependency timeout) — conflating the two is a tell that the incident was closed on "it's green again"
+  rather than understood.
+- **Contributing factors, plural:** real outages are rarely one root cause; they're a primary trigger
+  plus the things that let it reach users — a missing alert, an absent PodDisruptionBudget, a readiness
+  probe that didn't reflect real health.
+- **Action items with owners and dates**, not "we'll add more monitoring."
+
+No postmortem doesn't mean no outage happened — it means the organization didn't convert the incident
+into a change to the system, which is the entire point of running one. [Kubernetes
+Operations](/docs/Tools/k8s/k8s_operations) covers the recovery and change-management practices that
+feed into that artifact before the next incident, not just during it.
