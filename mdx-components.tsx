@@ -27,6 +27,13 @@ import { InfraIacChangeControl } from "./components/diagrams/InfraIacChangeContr
 import { InfraIndexPlanesDiagram } from "./components/diagrams/InfraIndexPlanesDiagram";
 import { InfraSecRiskEvidenceLoop } from "./components/diagrams/InfraSecRiskEvidenceLoop";
 import { K8sControlPlaneArchitecture } from "./components/diagrams/K8sControlPlaneArchitecture";
+import { K8sDnsLookupFlow } from "./components/diagrams/K8sDnsLookupFlow";
+import { K8sDeploymentReconciliation } from "./components/diagrams/K8sDeploymentReconciliation";
+import { K8sLocalStorageAutoscaleRisk } from "./components/diagrams/K8sLocalStorageAutoscaleRisk";
+import { K8sLatencyTriageFlow } from "./components/diagrams/K8sLatencyTriageFlow";
+import { K8sRuntimeSecurityLayers } from "./components/diagrams/K8sRuntimeSecurityLayers";
+import { K8sAutoscalerComparison } from "./components/diagrams/K8sAutoscalerComparison";
+import { K8sPostmortemLoop } from "./components/diagrams/K8sPostmortemLoop";
 import { ModelLandscapeChoiceFlow } from "./components/diagrams/ModelLandscapeChoiceFlow";
 import { ModelLandscapeProviderTiers } from "./components/diagrams/ModelLandscapeProviderTiers";
 import { PlatformInterfaceDiagram } from "./components/diagrams/PlatformInterfaceDiagram";
@@ -71,6 +78,13 @@ export function useMDXComponents() {
     InfraIndexPlanesDiagram,
     InfraSecRiskEvidenceLoop,
     K8sControlPlaneArchitecture,
+    K8sDnsLookupFlow,
+    K8sDeploymentReconciliation,
+    K8sLocalStorageAutoscaleRisk,
+    K8sLatencyTriageFlow,
+    K8sRuntimeSecurityLayers,
+    K8sAutoscalerComparison,
+    K8sPostmortemLoop,
     ModelLandscapeChoiceFlow,
     ModelLandscapeProviderTiers,
     PlatformInterfaceDiagram,

@@ -22,6 +22,8 @@ before the bare name, multiplying DNS queries and adding latency. It's a common,
 outbound calls, and the standard fix is either appending a trailing dot to external FQDNs or setting
 `dnsConfig.options` to lower `ndots` for pods that make a lot of external calls.
 
+<K8sDnsLookupFlow />
+
 **First thing to check when a Service isn't reachable by name:**
 
 1. `kubectl get endpoints <service>` — if it's empty, the Service's selector isn't matching any pod
@@ -38,6 +40,8 @@ outbound calls, and the standard fix is either appending a trailing dot to exter
 
 This is really two separate, chained control loops, and naming both is what separates "I've read the
 docs" from "I've debugged this."
+
+<K8sDeploymentReconciliation />
 
 **Deployment controller:** watches Deployment objects. When the pod template changes (a new image, for
 example), it does not mutate pods in place — it creates a new ReplicaSet with a hash of the new template,
@@ -76,6 +80,8 @@ app-level replication, and without anyone marking the node as unsafe to evict. T
 exactly what it was told — remove underused capacity — and nobody told it that "my only data copy is
 there."
 
+<K8sLocalStorageAutoscaleRisk />
+
 Mitigations, roughly in order of robustness:
 
 - Prefer network-attached CSI volumes that can reattach to a different node over local storage for
@@ -93,6 +99,8 @@ Mitigations, roughly in order of robustness:
 No errors and no logs is itself the strongest signal here: it rules out application-level exceptions
 and points at something infrastructural — resource contention, network topology, or connection
 behavior — that never surfaces as a log line.
+
+<K8sLatencyTriageFlow />
 
 **Step 1 — correlate the 30% to the rollout, not to users.** Check `kubectl rollout status` and the
 new ReplicaSet's pod count as a percentage of total. If it's roughly 30%, the "30% of users" framing is
@@ -122,6 +130,8 @@ built-in, namespace-labeled admission control with three levels — `privileged`
 `restricted` — that blocks pod specs violating the level (privileged containers, host namespaces,
 non-restricted `hostPath`, and so on). That's the floor, not the whole answer.
 
+<K8sRuntimeSecurityLayers />
+
 A real runtime security posture layers four distinct controls, because each one covers a different
 failure mode:
 
@@ -143,6 +153,8 @@ catches known CVEs in dependencies but says nothing about what happens once a wo
 running and compromised.
 
 ## 6. HPA vs VPA vs Karpenter — when would you NOT use each?
+
+<K8sAutoscalerComparison />
 
 **HPA** scales replica count off CPU, memory, or custom/external metrics. Don't reach for it when the
 workload isn't actually horizontally scalable (a singleton leader, a stateful process that can't split
@@ -174,6 +186,8 @@ up iteration, but revert them before calling the test representative of producti
 What this question is actually checking for is whether there's a postmortem artifact at all — the
 absence of one is the real answer, regardless of how good the war story sounds. A strong response has a
 specific shape:
+
+<K8sPostmortemLoop />
 
 - **Timeline:** when the first signal fired, when it was acknowledged, when the blast radius was
   understood, when mitigation landed, when root cause was found — kept separate, because "time to
