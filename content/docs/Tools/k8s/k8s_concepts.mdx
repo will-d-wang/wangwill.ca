@@ -25,6 +25,13 @@ Docker can still build Open Container Initiative images, but Kubernetes removed 
 - **Service:** stable virtual access to a selected set of endpoints.
 - **Ingress or Gateway API:** configures supported north–south routing implementations.
 
+A Service has a `type`, which decides who can reach it. `ClusterIP` (the default) is reachable only from
+inside the cluster. `NodePort` additionally opens the same static port on every node, so anything that can
+reach a node can reach the Service. `LoadBalancer` asks the cloud provider to provision an external IP that
+fronts the nodes, which is what most internet-facing production Services use.
+
+<ServiceTypesDiagram />
+
 Requests influence scheduling and capacity; limits constrain runtime consumption. Readiness controls whether an endpoint receives traffic. Liveness restarts a stuck process and can amplify an outage when it tests a failing dependency. Startup probes protect slow initialization.
 
 ## Configuration, identity, and state

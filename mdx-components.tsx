@@ -1,6 +1,7 @@
 import { useMDXComponents as getThemeComponents } from "nextra-theme-docs";
 import { Callout, FileTree } from "nextra/components";
 import { ReliabilityControlLoop } from "./components/diagrams/ReliabilityControlLoop";
+import { ServiceTypesDiagram } from "./components/diagrams/ServiceTypesDiagram";
 import { AIDataScienceVenn } from "./components/diagrams/AIDataScienceVenn";
 import { AIHierarchyLadder } from "./components/diagrams/AIHierarchyLadder";
 import { LLMPipelineFlow } from "./components/diagrams/LLMPipelineFlow";
@@ -44,6 +45,7 @@ export function useMDXComponents() {
     Callout: Callout,
     FileTree: FileTree,
     ReliabilityControlLoop,
+    ServiceTypesDiagram,
     AIDataScienceVenn,
     AIHierarchyLadder,
     LLMPipelineFlow,
