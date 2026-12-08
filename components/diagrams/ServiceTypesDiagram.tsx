@@ -1,30 +1,56 @@
 const colors = {
   ink: "#172b3a",
-  muted: "#526777",
-  line: "#c7d2d8",
-  blue: "#2f5fa8",
-  blueLight: "#eaf1fb",
-  teal: "#0f7a63",
-  tealLight: "#e8f6f1",
-  orange: "#c1591a",
+  muted: "#64748b",
+  line: "#cbd5e1",
+  blue: "#3457d5",
+  blueLight: "#eef2ff",
+  teal: "#0f8a6a",
+  tealLight: "#e9f8f2",
+  orange: "#e0661c",
   orangeLight: "#fdf0e6",
-  rose: "#b43a4a",
+  rose: "#e0483f",
 };
 
-function Pod({ x, y, label }: { x: number; y: number; label: string }) {
+// Vertical center of the diagram row within each panel, and the three pod slots around it.
+const CY = 122;
+const POD_TOPS = [58, 102, 146];
+
+function Person({ x, y, color }: { x: number; y: number; color: string }) {
   return (
     <g transform={`translate(${x} ${y})`}>
-      <polygon
-        points="20,0 38,11 38,33 20,44 2,33 2,11"
-        fill={colors.ink}
-        fillOpacity=".08"
-        stroke={colors.ink}
-        strokeOpacity=".35"
-      />
-      <text x="20" y="26" textAnchor="middle" fill={colors.ink} fontSize="10" fontWeight="700">
-        {label}
+      <circle cx="0" cy="-10" r="5" fill={color} />
+      <path d="M-9 10C-9 1 -5 -2 0 -2 5 -2 9 1 9 10" fill={color} />
+    </g>
+  );
+}
+
+function PodHex({ x, y, color }: { x: number; y: number; color: string }) {
+  return (
+    <g transform={`translate(${x} ${y})`}>
+      <polygon points="18,0 34,10 34,30 18,40 2,30 2,10" fill={color} />
+      <text x="18" y="24" textAnchor="middle" fill="#fff" fontSize="9" fontWeight="700">
+        pod
       </text>
     </g>
+  );
+}
+
+function Blocked({ x, y }: { x: number; y: number }) {
+  return (
+    <g transform={`translate(${x} ${y})`}>
+      <circle cx="0" cy="0" r="9" fill="none" stroke={colors.rose} strokeWidth="2.5" />
+      <path d="M-6.5 -6.5 6.5 6.5" stroke={colors.rose} strokeWidth="2.5" />
+    </g>
+  );
+}
+
+function Cloud({ x, y, color }: { x: number; y: number; color: string }) {
+  return (
+    <path
+      transform={`translate(${x} ${y})`}
+      d="M8 20C3 20 0 17 0 13 0 9.5 2.7 7 6 7 7 3 11 0 16 0 21 0 25 3.5 26 8 30 8.5 33 12 33 16 33 20 29.5 20 25 20Z"
+      fill={color}
+    />
   );
 }
 
@@ -48,26 +74,14 @@ function Traffic({
   );
 }
 
-function PanelHeading({
-  index,
-  title,
-  note,
-  accent,
-}: {
-  index: string;
-  title: string;
-  note: string;
-  accent: string;
-}) {
+function PanelTitle({ title, note, accent }: { title: string; note: string; accent: string }) {
   return (
     <>
-      <text x="24" y="24" fill={accent} fontSize="11" fontWeight="700" letterSpacing="1">
-        {index}
-      </text>
-      <text x="24" y="44" fill={colors.ink} fontSize="16" fontWeight="700">
+      <rect x="24" y="22" width="4" height="22" rx="2" fill={accent} />
+      <text x="38" y="40" fill={colors.ink} fontSize="19" fontWeight="800">
         {title}
       </text>
-      <text x="24" y="62" fill={colors.muted} fontSize="11">
+      <text x="728" y="32" textAnchor="end" fill={accent} fontSize="11" fontWeight="700">
         {note}
       </text>
     </>
@@ -76,21 +90,29 @@ function PanelHeading({
 
 export function ServiceTypesDiagram() {
   return (
-    <figure className="my-8 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-neutral-700 dark:bg-neutral-900">
-      <div className="border-b border-slate-200 bg-slate-50 px-5 py-4 dark:border-neutral-700 dark:bg-neutral-800/70">
-        <p className="m-0 text-xs font-semibold uppercase tracking-[0.16em] text-teal-700 dark:text-teal-300">
-          Kubernetes networking · Services
-        </p>
-        <p className="mb-0 mt-1 text-sm text-slate-600 dark:text-neutral-300">
-          ClusterIP vs NodePort vs LoadBalancer — three ways to expose Pods, and who can reach them.
+    <figure className="my-8 overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 p-5 shadow-sm dark:border-neutral-700 dark:bg-neutral-900">
+      <div className="mb-4">
+        <span className="inline-block rounded-full border border-slate-300 px-3 py-1 text-[10px] font-bold tracking-[0.18em] text-slate-500 dark:border-neutral-600 dark:text-neutral-400">
+          KUBERNETES NETWORKING · SERVICES
+        </span>
+        <h3 className="mt-3 mb-1 text-2xl font-extrabold">
+          <span style={{ color: colors.blue }}>ClusterIP</span>{" "}
+          <span className="text-slate-400 dark:text-neutral-500">vs</span>{" "}
+          <span style={{ color: colors.teal }}>NodePort</span>{" "}
+          <span className="text-slate-400 dark:text-neutral-500">vs</span>{" "}
+          <span style={{ color: colors.orange }}>LoadBalancer</span>
+        </h3>
+        <p className="m-0 text-sm text-slate-600 dark:text-neutral-300">
+          Three ways to expose your pods. Who can reach them?
         </p>
       </div>
-      <div className="overflow-x-auto px-3 py-5 sm:px-5">
+
+      <div className="overflow-x-auto">
         <svg
           aria-labelledby="service-types-title service-types-description"
-          className="mx-auto block h-auto min-w-[640px] max-w-full"
+          className="mx-auto block h-auto min-w-[680px] max-w-full"
           role="img"
-          viewBox="0 0 760 560"
+          viewBox="0 0 760 740"
           xmlns="http://www.w3.org/2000/svg"
         >
           <title id="service-types-title">ClusterIP, NodePort, and LoadBalancer Service types</title>
@@ -107,183 +129,200 @@ export function ServiceTypesDiagram() {
 
           {/* Panel 1: ClusterIP */}
           <g transform="translate(0 0)">
-            <rect x="4" y="4" width="752" height="168" rx="14" fill="#fff" stroke="#e5eaed" />
-            <PanelHeading
-              index="CLUSTERIP"
-              title="ClusterIP"
-              note="Reachable only from inside the cluster"
-              accent={colors.blue}
-            />
+            <rect x="4" y="4" width="752" height="220" rx="16" fill="#fff" stroke="#e5eaed" />
+            <PanelTitle title="ClusterIP" note="INSIDE THE CLUSTER ONLY" accent={colors.blue} />
 
-            <text x="40" y="118" textAnchor="middle" fill={colors.muted} fontSize="10">
+            <Person x={62} y={CY} color={colors.rose} />
+            <text x="62" y={CY + 28} textAnchor="middle" fill={colors.muted} fontSize="10">
               Outside user
             </text>
-            <circle cx="40" cy="100" r="7" fill={colors.rose} />
-            <path id="svc-blocked" d="M50 100H150" stroke={colors.rose} strokeDasharray="4 4" fill="none" />
-            <circle cx="150" cy="100" r="9" fill="none" stroke={colors.rose} strokeWidth="2" />
-            <path d="M144 94 156 106M156 94 144 106" stroke={colors.rose} strokeWidth="2" />
+            <path id="svc-blocked" d={`M78 ${CY}H165`} stroke={colors.rose} strokeDasharray="4 4" fill="none" />
             <Traffic pathId="svc-blocked" color={colors.rose} dur="2.2s" />
+            <Blocked x={180} y={CY} />
 
-            <rect x="190" y="70" width="440" height="80" rx="10" fill="none" stroke={colors.blue} strokeDasharray="4 3" />
-            <text x="202" y="86" fill={colors.blue} fontSize="9" fontWeight="700" letterSpacing="1">
+            <rect x="210" y="68" width="430" height="108" rx="10" fill="none" stroke={colors.blue} strokeDasharray="4 3" />
+            <text x="222" y="84" fill={colors.blue} fontSize="9" fontWeight="700" letterSpacing="1.5">
               CLUSTER
             </text>
 
-            <rect x="210" y="96" width="60" height="40" rx="8" fill={colors.blueLight} stroke={colors.blue} />
-            <text x="240" y="120" textAnchor="middle" fill={colors.ink} fontSize="11" fontWeight="700">
+            <polygon
+              points="270,0 296,14 296,42 270,56 244,42 244,14"
+              fill={colors.blue}
+              transform={`translate(0 ${CY - 28})`}
+            />
+            <text x="270" y={CY} textAnchor="middle" fill="#fff" fontSize="11" fontWeight="700">
               app
             </text>
-            <path id="svc-app-to-svc" d="M270 116H380" stroke={colors.line} markerEnd="url(#svc-arrow)" fill="none" />
+
+            <path id="svc-app-to-svc" d={`M296 ${CY}H400`} stroke={colors.line} markerEnd="url(#svc-arrow)" fill="none" />
             <Traffic pathId="svc-app-to-svc" color={colors.blue} dur="1.6s" />
 
-            <rect x="382" y="96" width="90" height="40" rx="8" fill={colors.blueLight} stroke={colors.blue} />
-            <text x="427" y="114" textAnchor="middle" fill={colors.ink} fontSize="10" fontWeight="700">
+            <rect x="402" y={CY - 22} width="92" height="44" rx="10" fill={colors.blueLight} stroke={colors.blue} />
+            <text x="448" y={CY - 4} textAnchor="middle" fill={colors.ink} fontSize="10" fontWeight="700">
               Service
             </text>
-            <text x="427" y="128" textAnchor="middle" fill={colors.muted} fontSize="9">
+            <text x="448" y={CY + 11} textAnchor="middle" fill={colors.muted} fontSize="9">
               10.96.8.12
             </text>
 
-            <path id="svc-svc-to-pods1" d="M472 116H560V100" stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
-            <path id="svc-svc-to-pods2" d="M472 116H560" stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
-            <path id="svc-svc-to-pods3" d="M472 116H560V132" stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
+            <path id="svc-svc-to-pods1" d={`M494 ${CY}H580V${POD_TOPS[0] + 20}`} stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
+            <path id="svc-svc-to-pods2" d={`M494 ${CY}H580V${POD_TOPS[1] + 20}`} stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
+            <path id="svc-svc-to-pods3" d={`M494 ${CY}H580V${POD_TOPS[2] + 20}`} stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
             <Traffic pathId="svc-svc-to-pods1" color={colors.blue} dur="1.4s" begin="0.3s" />
             <Traffic pathId="svc-svc-to-pods2" color={colors.blue} dur="1.4s" begin="0.6s" />
             <Traffic pathId="svc-svc-to-pods3" color={colors.blue} dur="1.4s" begin="0.9s" />
 
-            <Pod x={560} y={78} label="pod" />
-            <Pod x={560} y={96} label="pod" />
-            <Pod x={560} y={114} label="pod" />
+            <PodHex x={580} y={POD_TOPS[0]} color={colors.blue} />
+            <PodHex x={580} y={POD_TOPS[1]} color={colors.blue} />
+            <PodHex x={580} y={POD_TOPS[2]} color={colors.blue} />
 
-            <text x="24" y="156" fill={colors.muted} fontSize="10">
-              Use for: internal APIs, databases, service-to-service calls
+            <text x="24" y="204" fill={colors.muted} fontSize="11">
+              Use for: <tspan fill={colors.blue} fontWeight="700">internal APIs, databases, microservices</tspan>
             </text>
           </g>
 
           {/* Panel 2: NodePort */}
-          <g transform="translate(0 196)">
-            <rect x="4" y="4" width="752" height="168" rx="14" fill="#fff" stroke="#e5eaed" />
-            <PanelHeading index="NODEPORT" title="NodePort" note="Opens a fixed port on every node" accent={colors.teal} />
+          <g transform="translate(0 228)">
+            <rect x="4" y="4" width="752" height="220" rx="16" fill="#fff" stroke="#e5eaed" />
+            <PanelTitle title="NodePort" note="OPENS A PORT ON EVERY NODE" accent={colors.teal} />
 
-            <text x="40" y="118" textAnchor="middle" fill={colors.muted} fontSize="10">
+            <Person x={62} y={CY} color={colors.teal} />
+            <text x="62" y={CY + 28} textAnchor="middle" fill={colors.muted} fontSize="10">
               Users
             </text>
-            <circle cx="40" cy="100" r="7" fill={colors.teal} />
 
-            <path id="np-user-n1" d="M50 100H170V90" stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
-            <path id="np-user-n2" d="M50 100H170V130" stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
+            <path id="np-user-n1" d={`M78 ${CY}H190V${CY - 40}`} stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
+            <path id="np-user-n2" d={`M78 ${CY}H190V${CY + 40}`} stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
             <Traffic pathId="np-user-n1" color={colors.teal} dur="1.6s" />
             <Traffic pathId="np-user-n2" color={colors.teal} dur="1.6s" begin="0.4s" />
 
-            <rect x="170" y="70" width="90" height="36" rx="8" fill={colors.tealLight} stroke={colors.teal} />
-            <text x="215" y="86" textAnchor="middle" fill={colors.ink} fontSize="10" fontWeight="700">
+            <rect x="190" y={CY - 59} width="100" height="38" rx="10" fill="#fff" stroke={colors.teal} strokeWidth="1.5" />
+            <text x="240" y={CY - 43} textAnchor="middle" fill={colors.ink} fontSize="10" fontWeight="700">
               Node 1
             </text>
-            <text x="215" y="99" textAnchor="middle" fill={colors.muted} fontSize="9">
-              :30080
+            <text x="240" y={CY - 29} textAnchor="middle" fill={colors.muted} fontSize="9">
+              IP:30080
             </text>
 
-            <rect x="170" y="112" width="90" height="36" rx="8" fill={colors.tealLight} stroke={colors.teal} />
-            <text x="215" y="128" textAnchor="middle" fill={colors.ink} fontSize="10" fontWeight="700">
+            <rect x="190" y={CY + 21} width="100" height="38" rx="10" fill="#fff" stroke={colors.teal} strokeWidth="1.5" />
+            <text x="240" y={CY + 37} textAnchor="middle" fill={colors.ink} fontSize="10" fontWeight="700">
               Node 2
             </text>
-            <text x="215" y="141" textAnchor="middle" fill={colors.muted} fontSize="9">
-              :30080
+            <text x="240" y={CY + 51} textAnchor="middle" fill={colors.muted} fontSize="9">
+              IP:30080
             </text>
 
-            <path id="np-n1-svc" d="M260 88H380V106" stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
-            <path id="np-n2-svc" d="M260 130H380V112" stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
+            <path id="np-n1-svc" d={`M290 ${CY - 40}H400V${CY - 10}`} stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
+            <path id="np-n2-svc" d={`M290 ${CY + 40}H400V${CY + 10}`} stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
             <Traffic pathId="np-n1-svc" color={colors.teal} dur="1.4s" begin="0.2s" />
             <Traffic pathId="np-n2-svc" color={colors.teal} dur="1.4s" begin="0.6s" />
 
-            <rect x="382" y="96" width="90" height="40" rx="8" fill={colors.tealLight} stroke={colors.teal} />
-            <text x="427" y="114" textAnchor="middle" fill={colors.ink} fontSize="10" fontWeight="700">
+            <rect x="402" y={CY - 22} width="92" height="44" rx="10" fill={colors.tealLight} stroke={colors.teal} />
+            <text x="448" y={CY - 4} textAnchor="middle" fill={colors.ink} fontSize="10" fontWeight="700">
               Service
             </text>
-            <text x="427" y="128" textAnchor="middle" fill={colors.muted} fontSize="9">
+            <text x="448" y={CY + 11} textAnchor="middle" fill={colors.muted} fontSize="9">
               port 30080
             </text>
 
-            <path id="np-svc-to-pods1" d="M472 116H560V100" stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
-            <path id="np-svc-to-pods2" d="M472 116H560" stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
-            <path id="np-svc-to-pods3" d="M472 116H560V132" stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
+            <path id="np-svc-to-pods1" d={`M494 ${CY}H580V${POD_TOPS[0] + 20}`} stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
+            <path id="np-svc-to-pods2" d={`M494 ${CY}H580V${POD_TOPS[1] + 20}`} stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
+            <path id="np-svc-to-pods3" d={`M494 ${CY}H580V${POD_TOPS[2] + 20}`} stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
             <Traffic pathId="np-svc-to-pods1" color={colors.teal} dur="1.4s" begin="0.3s" />
             <Traffic pathId="np-svc-to-pods2" color={colors.teal} dur="1.4s" begin="0.6s" />
             <Traffic pathId="np-svc-to-pods3" color={colors.teal} dur="1.4s" begin="0.9s" />
 
-            <Pod x={560} y={78} label="pod" />
-            <Pod x={560} y={96} label="pod" />
-            <Pod x={560} y={114} label="pod" />
+            <PodHex x={580} y={POD_TOPS[0]} color={colors.teal} />
+            <PodHex x={580} y={POD_TOPS[1]} color={colors.teal} />
+            <PodHex x={580} y={POD_TOPS[2]} color={colors.teal} />
 
-            <text x="24" y="156" fill={colors.muted} fontSize="10">
-              Use for: dev, testing, quick demos (ports 30000–32767)
+            <text x="24" y="204" fill={colors.muted} fontSize="11">
+              Use for: <tspan fill={colors.teal} fontWeight="700">dev, testing, quick demos (ports 30000-32767)</tspan>
             </text>
           </g>
 
           {/* Panel 3: LoadBalancer */}
-          <g transform="translate(0 392)">
-            <rect x="4" y="4" width="752" height="164" rx="14" fill="#fff" stroke="#e5eaed" />
-            <PanelHeading
-              index="LOADBALANCER"
-              title="LoadBalancer"
-              note="One cloud-provisioned public IP in front of the nodes"
-              accent={colors.orange}
-            />
+          <g transform="translate(0 456)">
+            <rect x="4" y="4" width="752" height="220" rx="16" fill="#fff" stroke="#e5eaed" />
+            <PanelTitle title="LoadBalancer" note="ONE PUBLIC IP FROM THE CLOUD" accent={colors.orange} />
 
-            <text x="40" y="118" textAnchor="middle" fill={colors.muted} fontSize="10">
+            <Person x={62} y={CY} color={colors.orange} />
+            <text x="62" y={CY + 28} textAnchor="middle" fill={colors.muted} fontSize="10">
               Internet
             </text>
-            <circle cx="40" cy="100" r="7" fill={colors.orange} />
 
-            <path id="lb-user-lb" d="M50 100H150" stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
+            <path id="lb-user-lb" d={`M78 ${CY}H160`} stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
             <Traffic pathId="lb-user-lb" color={colors.orange} dur="1.4s" />
 
-            <rect x="152" y="78" width="100" height="44" rx="8" fill={colors.orangeLight} stroke={colors.orange} />
-            <text x="202" y="96" textAnchor="middle" fill={colors.ink} fontSize="10" fontWeight="700">
+            <Cloud x={163} y={CY - 24} color={colors.orange} />
+            <text x="196" y={CY + 36} textAnchor="middle" fill={colors.ink} fontSize="10" fontWeight="700">
               Load Balancer
             </text>
-            <text x="202" y="110" textAnchor="middle" fill={colors.muted} fontSize="9">
+            <text x="196" y={CY + 50} textAnchor="middle" fill={colors.muted} fontSize="9">
               34.120.8.2
             </text>
 
-            <path id="lb-n1" d="M252 90H340V78" stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
-            <path id="lb-n2" d="M252 100H340" stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
-            <path id="lb-n3" d="M252 110H340V132" stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
+            <path id="lb-n1" d={`M229 ${CY}H320V${CY - 40}`} stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
+            <path id="lb-n2" d={`M229 ${CY}H320`} stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
+            <path id="lb-n3" d={`M229 ${CY}H320V${CY + 40}`} stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
             <Traffic pathId="lb-n1" color={colors.orange} dur="1.3s" begin="0.2s" />
             <Traffic pathId="lb-n2" color={colors.orange} dur="1.3s" begin="0.5s" />
             <Traffic pathId="lb-n3" color={colors.orange} dur="1.3s" begin="0.8s" />
 
-            <rect x="342" y="60" width="70" height="30" rx="6" fill="#fff" stroke={colors.orange} />
-            <text x="377" y="79" textAnchor="middle" fill={colors.ink} fontSize="9" fontWeight="700">
+            <rect x="322" y={CY - 56} width="76" height="32" rx="8" fill="#fff" stroke={colors.orange} strokeWidth="1.5" />
+            <text x="360" y={CY - 36} textAnchor="middle" fill={colors.ink} fontSize="9" fontWeight="700">
               Node 1
             </text>
-            <rect x="342" y="94" width="70" height="30" rx="6" fill="#fff" stroke={colors.orange} />
-            <text x="377" y="113" textAnchor="middle" fill={colors.ink} fontSize="9" fontWeight="700">
+            <rect x="322" y={CY - 16} width="76" height="32" rx="8" fill="#fff" stroke={colors.orange} strokeWidth="1.5" />
+            <text x="360" y={CY + 4} textAnchor="middle" fill={colors.ink} fontSize="9" fontWeight="700">
               Node 2
             </text>
-            <rect x="342" y="128" width="70" height="30" rx="6" fill="#fff" stroke={colors.orange} />
-            <text x="377" y="147" textAnchor="middle" fill={colors.ink} fontSize="9" fontWeight="700">
+            <rect x="322" y={CY + 24} width="76" height="32" rx="8" fill="#fff" stroke={colors.orange} strokeWidth="1.5" />
+            <text x="360" y={CY + 44} textAnchor="middle" fill={colors.ink} fontSize="9" fontWeight="700">
               Node 3
             </text>
 
-            <path id="lb-n1-pod" d="M412 75H460" stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
-            <path id="lb-n2-pod" d="M412 109H460" stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
-            <path id="lb-n3-pod" d="M412 143H460" stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
+            <path id="lb-n1-pod" d={`M398 ${CY - 40}H${580 - 2}V${POD_TOPS[0] + 20}`} stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
+            <path id="lb-n2-pod" d={`M398 ${CY}H${580 - 2}V${POD_TOPS[1] + 20}`} stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
+            <path id="lb-n3-pod" d={`M398 ${CY + 40}H${580 - 2}V${POD_TOPS[2] + 20}`} stroke={colors.line} fill="none" markerEnd="url(#svc-arrow)" />
             <Traffic pathId="lb-n1-pod" color={colors.orange} dur="1.1s" begin="0.3s" />
             <Traffic pathId="lb-n2-pod" color={colors.orange} dur="1.1s" begin="0.6s" />
             <Traffic pathId="lb-n3-pod" color={colors.orange} dur="1.1s" begin="0.9s" />
 
-            <Pod x={460} y={58} label="pod" />
-            <Pod x={460} y={92} label="pod" />
-            <Pod x={460} y={126} label="pod" />
+            <PodHex x={580} y={POD_TOPS[0]} color={colors.orange} />
+            <PodHex x={580} y={POD_TOPS[1]} color={colors.orange} />
+            <PodHex x={580} y={POD_TOPS[2]} color={colors.orange} />
 
-            <rect x="540" y="86" width="110" height="34" rx="8" fill={colors.orangeLight} stroke={colors.orange} />
-            <text x="595" y="107" textAnchor="middle" fill={colors.ink} fontSize="9" fontWeight="700">
-              1 public IP per Service
+            <rect x="640" y={CY - 20} width="100" height="40" rx="10" fill={colors.orangeLight} stroke={colors.orange} />
+            <text x="690" y={CY - 2} textAnchor="middle" fill={colors.ink} fontSize="9" fontWeight="700">
+              1 public IP
+            </text>
+            <text x="690" y={CY + 12} textAnchor="middle" fill={colors.muted} fontSize="9">
+              per Service
             </text>
 
-            <text x="24" y="152" fill={colors.muted} fontSize="10">
-              Use for: production apps that the internet must reach
+            <text x="24" y="204" fill={colors.muted} fontSize="11">
+              Use for: <tspan fill={colors.orange} fontWeight="700">production apps that the internet must reach</tspan>
+            </text>
+          </g>
+
+          {/* Legend */}
+          <g transform="translate(24 700)">
+            <circle cx="6" cy="0" r="4" fill={colors.blue} />
+            <text x="16" y="4" fill={colors.muted} fontSize="10">
+              internal traffic
+            </text>
+            <circle cx="150" cy="0" r="4" fill={colors.teal} />
+            <text x="160" y="4" fill={colors.muted} fontSize="10">
+              via node port
+            </text>
+            <circle cx="290" cy="0" r="4" fill={colors.orange} />
+            <text x="300" y="4" fill={colors.muted} fontSize="10">
+              via cloud LB
+            </text>
+            <circle cx="420" cy="0" r="4" fill={colors.rose} />
+            <text x="430" y="4" fill={colors.muted} fontSize="10">
+              blocked
             </text>
           </g>
         </svg>
