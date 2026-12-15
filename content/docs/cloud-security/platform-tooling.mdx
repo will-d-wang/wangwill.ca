@@ -1,0 +1,117 @@
+---
+description: "Staff-level study notes on Go, Python, and Shell for platform tooling: controllers, exporters, and operating your own code."
+lastReviewed: "2026-12-13"
+---
+
+# Go, Python, and Shell for platform tooling
+
+## Mental model
+
+Platform tooling earns its keep over years of unattended operation, not at the moment it's first written. The language choice matters less than whether the thing you built behaves like a piece of infrastructure: observable, idempotent, safe to retry, and owned by someone who gets paged when it misbehaves.
+
+## Where each language fits
+
+- **Go** is the default for anything that talks to the Kubernetes API directly — controllers, operators, admission webhooks, CLIs that need to be a single static binary with no runtime dependency to install. Its concurrency model fits a reconcile loop naturally (watch, diff, act, requeue), and the Kubernetes client libraries and code-generation tooling (controller-runtime, kubebuilder) are Go-first; writing a controller in anything else means fighting the ecosystem's grain.
+- **Python** is the default for data-shaped and exploratory work — automation scripts, CSPM/finding-processing pipelines, one-off remediation, test automation, and exporters where the bottleneck is developer iteration speed rather than runtime performance. Its weaker point is that a "quick script" has a well-known tendency to grow into unowned, untested production infrastructure without anyone deciding that should happen.
+- **Shell** is for genuinely small, linear, infrastructure-adjacent tasks — a CI step, a glue script invoking other tools, a bootstrap/install step. Its failure mode at any real complexity is well known: implicit error handling (a pipeline silently continuing after a failed command), quoting bugs, and a correctness ceiling that's reached far sooner than people expect. The practical rule: once a shell script needs real control flow, data structures, or error handling beyond `set -euo
+pipefail`, it should become a Python or Go program instead of growing further as shell.
+
+## Operating your own code: the reconcile-loop pattern
+
+<PlatformToolingOperatingLoopDiagram />
+
+Whatever the language, a controller/exporter built for platform use should follow the same operational shape as the Kubernetes control plane it likely integrates with:
+
+- **Watch** the relevant objects or external API rather than polling on a fixed timer where a watch/webhook is available — lower latency and lower load.
+- **Diff desired vs. actual state** explicitly, rather than unconditionally re-applying every reconcile; an unconditional "always write" reconcile loop is a common source of API rate-limit problems and audit-log noise at scale.
+- **Take idempotent action.** A reconcile that runs twice in a row (which *will* happen — crashes, requeues, restarts) must produce the same result as running once; this is the single most important correctness property for anything running as a continuous loop, and it's worth designing for explicitly rather than discovering the hard way.
+- **Requeue with backoff**, not a fixed retry interval, so a persistently failing dependency doesn't hammer it indefinitely.
+- **Emit metrics and structured logs for every decision**, not just failures — queue depth, reconcile latency, and error rate are the three metrics that let you tell "the controller is healthy but busy" from "the controller is stuck" from the outside, and structured (not free-text) logs are what makes those decisions queryable later.
+
+## Worked examples
+
+A minimal Go reconcile skeleton showing the shape described above — diff before acting, requeue with backoff, no unconditional writes:
+
+```go
+func (r *WidgetReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+ var widget examplev1.Widget
+ if err := r.Get(ctx, req.NamespacedName, &widget); err != nil {
+  return ctrl.Result{}, client.IgnoreNotFound(err)
+ }
+
+ desired := widget.Spec.Replicas
+ actual, err := r.currentReplicas(ctx, &widget)
+ if err != nil {
+  return ctrl.Result{RequeueAfter: time.Second * 30}, err
+ }
+
+ if actual == desired {
+  return ctrl.Result{}, nil
+ }
+
+ if err := r.setReplicas(ctx, &widget, desired); err != nil {
+  return ctrl.Result{RequeueAfter: time.Second * 10}, err
+ }
+
+ return ctrl.Result{}, nil
+}
+```
+
+A strict-mode Shell example for a CI glue step, following the `set -euo pipefail` rule from above and failing loudly on a broken pipe rather than silently continuing:
+
+```sh
+#!/usr/bin/env bash
+set -euo pipefail
+
+bucket="${1:?usage: sync.sh <bucket>}"
+
+if ! aws s3 ls "s3://${bucket}" >/dev/null; then
+  echo "error: bucket ${bucket} not reachable" >&2
+  exit 1
+fi
+
+aws s3 sync ./dist "s3://${bucket}" --delete
+```
+
+Both were checked with the real tool in a temporary directory outside this repo. The shell script passed `shellcheck` with no warnings. The Go function needs `go vet` to run over a buildable package, not a bare snippet, so it was checked as a self-contained, structurally equivalent version with local stand-ins for the `controller-runtime` types (`ctrl.Request`, `client.IgnoreNotFound`) shown above, rather than the literal snippet against the real library; that passed `go vet` cleanly
+too, but treat the dependency-free check as weaker evidence than vetting against the actual `controller-runtime` import would be.
+
+## Design decisions and trade-offs
+
+- **Build vs. adopt an existing tool.** This is a real staff-level judgment call every time: a bespoke controller is justified when the organization's requirements genuinely don't fit an existing tool's extension points (not just "the existing tool is slightly annoying to configure"); otherwise, contributing the missing capability upstream or writing a thin wrapper around an existing exporter is
+usually the better use of engineering time, and keeps the team from owning an entire project's maintenance burden alone.
+- **CLI vs. long-running controller.** A CLI run on-demand (by a human or CI) is simpler to reason about and has no standing availability requirement, but can't react to events in real time and depends on someone/something remembering to run it. A long-running controller reacts immediately and self-heals continuously, but now has its own uptime, resource, and upgrade requirements — don't build a controller for something a scheduled CLI run handles adequately.
+- **How much to abstract in a shared internal library vs. duplicating a bit of code per tool.** A shared library for cross-cutting concerns (structured logging setup, metrics registration, auth to internal systems) pays off because it's exactly the kind of thing that should be consistent across every tool for operability reasons; over-abstracting the actual business logic of each tool into a shared framework tends to slow every team down for a theoretical reuse benefit that rarely materializes.
+
+## Failure modes and blast radius
+
+- **A "temporary" script becomes load-bearing infrastructure with no owner, no tests, and no on-call.** This is a common platform-tooling failure mode, not a language-specific bug — the fix is organizational (anything that starts running on a schedule or in response to production events gets an owner and a bar for logging/metrics, regardless of how it started) more than technical.
+- **Non-idempotent reconcile logic causing duplicate side effects** on a crash-and-restart or requeue — e.g., a controller that sends a notification or provisions a cloud resource every time it reconciles rather than only when something actually changed.
+- **Shell script failure masked by a pipeline that doesn't fail loudly** — a missing `set -euo pipefail`, or a command whose non-zero exit is swallowed by a pipe, letting a script report success after silently failing partway through; this is a common root cause of "the automation said it worked but it did not."
+- **A controller's own RBAC/credentials being broader than what it reconciles** — the same escalation concern as any service account (see [Kubernetes RBAC notes](/docs/cloud-security/k8s-rbac)): a controller that can create/delete arbitrary resources because it was convenient to grant broadly, rather than scoped to exactly what it manages, turns a bug in that one tool into a much larger blast radius.
+
+## Operating and measuring at fleet scale
+
+- Treat **reconcile error rate, queue depth, and reconcile latency** as standard dashboard panels for every controller/operator the team owns, not something built ad hoc per tool.
+- Require **structured logging and basic metrics as a merge requirement** for any new platform tool, the same way tests are required — operability is a correctness property, not a nice-to-have added later.
+- Track **"scripts with no owner"** as an explicit inventory/debt item — anything running unattended on a schedule should have a named owning team findable from the code itself (a CODEOWNERS-style convention, or equivalent).
+- For exporters specifically, track their **own resource consumption and cardinality contribution** to the observability pipeline (see [observability notes](/docs/cloud-security/observability)) — a poorly written exporter is a common source of the "cost grew faster than traffic" problem discussed there.
+
+## Design questions
+
+**"A Python automation script that was 'just a quick fix' is now running every 5 minutes in production and nobody is sure who owns it. How do you fix the pattern, not just this instance?"**
+Answer outline: for this instance, find and assign an owner, add basic logging/metrics/alerting so a failure is visible, and add tests covering its actual current behavior before touching the logic (this specific instance needs stabilizing, not an immediate rewrite); for the pattern, add a lightweight gate (even just a required review checklist item: "does this get scheduled or triggered by production events? then it needs an owner and basic observability before merge") so the next
+quick fix doesn't repeat the same path to becoming unowned infrastructure.
+
+**"Why does idempotency matter more for a Kubernetes controller written in Go than for a typical request-handling service?"**
+Answer outline: a request-handling service's unit of work (one HTTP request) naturally happens once per client call; a controller's reconcile function is, by the nature of the watch-and-requeue model, guaranteed to run multiple times for the same object over its lifetime — on startup, on every related object change, on periodic resync, and on error retry — so any side effect that isn't safe to repeat (sending a notification, provisioning a resource without checking if it already
+exists) will eventually fire more than once in practice, not as an edge case but as the expected steady-state behavior of the pattern.
+
+## Sources
+
+- [Kubernetes: Controllers](https://kubernetes.io/docs/concepts/architecture/controller/)
+- [Kubebuilder book: Reconciliation](https://book.kubebuilder.io/cronjob-tutorial/controller-overview.html)
+- [Prometheus: Writing exporters](https://prometheus.io/docs/instrumenting/writing_exporters/)
+- [Google SRE Workbook: Toil and automation](https://sre.google/workbook/eliminating-toil/)
+- [ShellCheck: a static analysis tool for shell scripts](https://www.shellcheck.net/)
+- [Go: `go vet`](https://pkg.go.dev/cmd/vet)

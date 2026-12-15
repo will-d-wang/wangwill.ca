@@ -1,0 +1,113 @@
+---
+description: "Staff-level study notes on Kubernetes RBAC: the request path, role design, escalation paths, multi-tenancy, and auditing."
+lastReviewed: "2026-12-13"
+---
+
+# Kubernetes RBAC
+
+## Mental model
+
+RBAC is one stage of a four-stage request path, not the whole access-control story. Treat "can this identity do this" as a question that authentication, authorization, and admission control each get to answer in sequence, and remember that RBAC only governs the Kubernetes API — it says nothing about what a already-running container can do on the node or network.
+
+## The request path
+
+<K8sRbacRequestPathDiagram />
+
+1. **Authentication** establishes *who* is calling: an x509 client certificate, a static/service-account bearer token, or an OIDC identity token (the normal way human users authenticate to a cluster via `kubectl`). The output is a username and a set of group memberships — Kubernetes has no built-in user database; it trusts whatever the authenticator asserts.
+2. **Authorization**, almost always RBAC in practice, checks whether that username/group can perform the **verb** (get, list, watch, create, update, patch, delete, `deletecollection`, and the pseudo-verbs `bind`, `escalate`, `impersonate`) on the **resource** (and optionally sub-resource, like `pods/exec`) in the **namespace** (or cluster-wide). Kubernetes unions every matching `RoleBinding` and `ClusterRoleBinding` across all applicable roles; there is no explicit deny in native RBAC
+— access is allow-only, default-deny. One hardcoded exception sits above all of this: the **`system:masters`** group bypasses RBAC and webhook authorization entirely — it is checked by the API server itself, not through any `RoleBinding`, so it cannot be revoked or narrowed by editing bindings, only by removing the group membership from whatever credential carries it (commonly the cluster's bootstrap admin certificate).
+3. **Admission control** runs mutating webhooks, then validating webhooks/policies (e.g., Pod Security admission, OPA Gatekeeper/Kyverno), which can still modify or reject an already-authorized request. This is where **Pod Security Standards** and most policy-as-code guardrails live — RBAC decides *who* can submit an object; admission decides *what shapes of object* are acceptable at all.
+4. The object is **persisted to etcd**, and controllers watching it reconcile the cluster toward the new desired state.
+
+## Role design
+
+- **`Role`/`RoleBinding` are namespace-scoped; `ClusterRole`/`ClusterRoleBinding` are cluster-scoped** — but a `ClusterRole` can also be bound via a namespaced `RoleBinding`, which is the standard way to reuse one role definition across many namespaces without duplicating it.
+- **Aggregate narrow roles instead of writing one broad role per persona.** Use Kubernetes's `ClusterRole` aggregation (`aggregationRule` with label selectors) to compose a role like `view` or `edit` out of smaller, independently-maintained pieces contributed by different controllers/add-ons.
+- **Never bind `cluster-admin` to a human identity or a workload service account as a matter of convenience.** Publicly documented RBAC-related incidents commonly involve either an overly broad `ClusterRoleBinding` to `cluster-admin`, a credential carrying `system:masters`, or a service account with far more than the pod actually needs.
+- **Scope service accounts per-workload, not per-namespace.** A namespace-wide default service account shared by every pod in it means one compromised pod inherits every other workload's RBAC grants in that namespace.
+- **Disable automatic service-account token mounting** (`automountServiceAccountToken: false`) on any pod that doesn't call the Kubernetes API — most application workloads don't need to, and an unused mounted token is free attack surface.
+
+## Escalation paths to design against
+
+- The **`escalate` verb** on `clusterroles`/`roles` lets a principal grant itself permissions it doesn't currently have, by editing a role it can already modify.
+- The **`bind` verb** lets a principal create a `RoleBinding`/`ClusterRoleBinding` to a role with *more* permission than the principal itself has, as long as the principal has `bind` on that specific role (or `*`).
+- **`impersonate`** on `users`/`groups`/`serviceaccounts` lets a principal act as any identity it's allowed to impersonate — effectively inheriting that identity's RBAC.
+- **`create` on `pods` plus the ability to choose `serviceAccountName`** lets a principal run a pod as any service account in the namespace it can create pods in, inheriting that service account's RBAC — this is a common practical path from "namespace edit access" to "much broader access," because many teams don't restrict which service accounts a pod spec may reference.
+- **Wildcard verbs/resources (`*`) anywhere in a role** collapse all of the above into a single mistake; treat any role containing a wildcard as equivalent to `cluster-admin` until proven otherwise in review.
+- **`get`/`list`/`watch` on `secrets`** is itself an escalation route whenever any of those secrets hold credentials with broader access than the reader has directly — RBAC does not know what a Secret's *contents* are worth, only that it is a Secret.
+- **`create` on `serviceaccounts/token`** lets a principal mint a token for any service account it can target, which is functionally equivalent to impersonating that service account without needing the `impersonate` verb at all.
+- **`get` on `nodes/proxy`** reaches the kubelet API directly, which can expose running-pod details and, depending on kubelet configuration, allow executing commands in containers on that node — a path that bypasses the API server's own authorization entirely once reached.
+- **`approve` on `certificatesigningrequests`** lets a principal approve a CSR for a new client certificate with an arbitrary subject, including one that maps to `system:masters` if nothing else blocks it — CSR approval should be restricted at least as tightly as `bind`/`escalate`.
+
+### A guardrail example
+
+A `Role` plus a Kyverno `ClusterPolicy` is a common way to enforce "no wildcard verbs, ever" at admission time rather than relying only on review:
+
+```yaml
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: disallow-wildcard-rbac
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: no-wildcard-verbs-or-resources
+      match:
+        any:
+          - resources:
+              kinds: ["Role", "ClusterRole"]
+      validate:
+        message: "Wildcard verbs or resources are not allowed in Role/ClusterRole rules."
+        pattern:
+          rules:
+            - verbs: "!*"
+              resources: "!*"
+```
+
+This blocks a new `Role`/`ClusterRole` containing a literal `*` verb or resource at creation time, which is where wildcard grants are easiest to catch, well before an audit finds them. A `ValidatingAdmissionPolicy` using CEL can express the same rule without installing Kyverno, at the cost of a less readable policy for reviewers unfamiliar with CEL.
+
+## Multi-tenancy
+
+Namespaces are an organizing and RBAC-delegation boundary; they are **not**, by themselves, a strong security boundary between tenants sharing a cluster. A credible multi-tenant design combines:
+
+- RBAC scoped per namespace (the identity boundary),
+- network policy default-deny between namespaces (the network boundary — see [workload security](/docs/cloud-security/workload-security)),
+- Pod Security Standards / admission policy per namespace (the workload-shape boundary),
+- resource quotas and limit ranges (the noisy-neighbor boundary),
+- and, for tenants that need a genuinely hard boundary (mutually distrusting tenants, not just mutually distrusting *teams*), separate clusters or node pools with gVisor/Kata-style sandboxing rather than relying on namespace isolation alone.
+
+## Auditing
+
+Kubernetes **audit logging** records every request that reaches the API server — who, what verb, what resource, what decision, at a configurable audit level (`None`, `Metadata`, `Request`, `RequestResponse`). At fleet scale:
+
+- Ship audit logs to the same pipeline as everything else (see [observability](/docs/cloud-security/observability)) and alert on the escalation-path verbs above (`bind`, `escalate`, `impersonate`) and on any `ClusterRoleBinding` create/update involving `cluster-admin` or `system:masters`.
+- Periodically run `kubectl auth can-i --list` (or an access-review tool) per service account and per human group, and diff against the previous period — a role that silently grew in scope is a signal, not a one-time audit item.
+- Treat RBAC objects themselves as code: manage `Role`/`ClusterRole`/`RoleBinding` definitions in version control with required review, not as kubectl one-liners run by hand.
+
+## Failure modes and blast radius
+
+Blast radius from an RBAC mistake is bounded by the **union of every permission reachable through the escalation paths above**, not just the permissions literally listed in the role that was bound. A single over-broad `RoleBinding` in one namespace, combined with unrestricted `serviceAccountName` on pod creation, can be equivalent to a cluster-wide compromise even though no `ClusterRoleBinding` was ever touched.
+
+## Design questions
+
+**"A team asks for `cluster-admin` to 'get unblocked.' What do you do?"**
+Answer outline: find the specific verb/resource they actually need (usually by watching `kubectl auth can-i` denials or audit logs during the blocked workflow), grant a narrowly scoped role for that, and if the real need is operational (e.g., they need to debug across namespaces), consider a time-boxed JIT elevation (see [JIT access](/docs/cloud-security/jit-access)) rather than a standing broad grant.
+
+**"How would you detect and remediate an RBAC privilege-escalation path across a 50-cluster fleet without breaking anything?"**
+Answer outline: build a static analyzer (or use an existing one) that walks all `RoleBinding`/`ClusterRoleBinding` objects and flags any principal with `bind`/`escalate`/`impersonate`, wildcard verbs, or unrestricted pod-creation-with-arbitrary-service-account; run it read-only fleet-wide first to size the blast radius and false-positive rate; fix the highest-leverage findings (anything reaching `cluster-admin`) first; land guardrails in admission control (e.g., Kyverno/Gatekeeper
+policy blocking new roles with wildcards) so the fix doesn't regress, rather than relying on repeated manual audits.
+
+**"Why isn't a Kubernetes namespace a security boundary on its own?"**
+Answer outline: namespaces scope RBAC and object naming, but by default pods in different namespaces can still reach each other over the network, share the same nodes and kernel, and (depending on configuration) the same node-level secrets/metadata endpoints; a genuine boundary needs network policy, workload-shape admission control, and, for hard isolation requirements, separate node pools or clusters.
+
+## Sources
+
+- [Kubernetes: Controlling Access to the Kubernetes API](https://kubernetes.io/docs/concepts/security/controlling-access/)
+- [Kubernetes: Using RBAC Authorization](https://kubernetes.io/docs/reference/access-authn-authz/rbac/)
+- [Kubernetes: Privilege Escalation Prevention and Bootstrapping (RBAC)](https://kubernetes.io/docs/reference/access-authn-authz/rbac/#privilege-escalation-prevention-and-bootstrapping)
+- [Kubernetes: Auditing](https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/)
+- [Kubernetes: Service Account tokens and automounting](https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/)
+- [Kubernetes: `system:masters` and other default bindings](https://kubernetes.io/docs/reference/access-authn-authz/rbac/#user-facing-roles)
+- [Kubernetes: Certificate Signing Requests and CSR approval](https://kubernetes.io/docs/reference/access-authn-authz/certificate-signing-requests/)
+- [Kyverno: validate policies](https://kyverno.io/docs/policy-types/cluster-policy/validate/)

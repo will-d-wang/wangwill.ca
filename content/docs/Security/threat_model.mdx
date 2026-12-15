@@ -1,6 +1,6 @@
 ---
-description: A practical method for modeling assets, actors, data flows, trust boundaries, threats, mitigations, and residual risk.
-lastReviewed: "2026-11-07"
+description: A practical method for modeling assets, actors, data flows, trust boundaries, threats, mitigations, and residual risk, plus a worked tabletop exercise and secure architecture review method.
+lastReviewed: "2026-12-13"
 ---
 
 # Threat Modeling
@@ -27,3 +27,24 @@ A threat model is a shared explanation of how a system can be misused or comprom
 Risk scoring can help prioritize, but a numeric score does not replace a clear scenario and impact statement. Revisit the model when data use, trust boundaries, dependencies, deployment authority, or recovery design changes.
 
 The OWASP [Threat Modeling Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Threat_Modeling_Cheat_Sheet.html) provides a practical reference.
+
+## Secure architecture review
+
+A secure architecture review applies the same method above to a design *before* it ships, usually as a structured session with the system's designer: walk the data-flow diagram together, ask the questions above out loud, and require every "no mitigation yet" answer to become either a design change or an explicitly accepted, owned risk before the review closes. The output that matters is the list of design changes and owners, not the attendance record.
+
+## Tabletop exercise: a worked example
+
+A tabletop exercise rehearses response to a specific scenario against the *real* architecture, with the people who would actually respond, so gaps surface in a conference room instead of during a real incident.
+
+<ThreatModelTabletopDiagram />
+
+**Scenario:** "A leaked cloud access key for a CI service account is discovered in a public code-search index."
+
+1. **Scope.** Pick a believable scenario tied to an actual credential/system in the architecture (not a generic "hacker attacks" prompt), and invite the people who'd be paged for it: the on-call engineer, the team owning the CI system, and whoever owns credential rotation.
+2. **Inject 1 — discovery.** "A third party emails your security contact saying they found the key." Discuss: how would you actually learn this internally first, ideally before a third party does? Is there a scanning/detection control that should have caught it earlier (see [secret management](/docs/cloud-security/secrets))? If not, that gap is a finding right now, independent of how the rest of the exercise goes.
+3. **Inject 2 — scope the blast radius.** "The key belongs to a CI service account with write access to three production AWS accounts." Discuss: can the team actually answer, quickly, what that service account's policy allows? Is there an access-analysis tool that gives that answer in minutes, or does it require manually reading policy documents under pressure?
+4. **Inject 3 — the key has been used from an unrecognized IP.** Discuss: revoke vs. investigate-first trade-off; who has the authority to revoke a production CI credential without waiting for a change-approval process that wasn't built for incident speed; what breaks in CI the moment it's revoked, and is that an acceptable cost.
+5. **Debrief and findings.** Typical findings from a scenario like this: no secret-scanning in CI (a prevention gap), no fast path to answer "what can this credential do" (a response-speed gap), and no pre-agreed authority to revoke outside normal change process (a process gap). Each finding gets an owner and a due date in the exercise report, not just a narrative summary.
+6. **Follow-up.** At the next quarterly review, check whether the findings actually closed — an exercise whose findings never get verified closed is a slide deck, not a tabletop exercise.
+
+The same structure works for any scenario relevant to the [notes in this set](/docs/cloud-security): an over-broad Kubernetes RBAC binding being exploited, a CSPM finding that was never triaged, a JIT break-glass grant being misused. Pick the scenario from what's actually in your architecture, not from a generic incident-response template.

@@ -1,0 +1,93 @@
+---
+description: "Staff-level study notes on observability at system level — metrics, logs, and traces — and its use for security signal, using the Grafana stack (Prometheus/Mimir, Loki, Tempo, Grafana) as the reference implementation."
+lastReviewed: "2026-12-13"
+---
+
+# Observability: the Grafana stack
+
+## Mental model
+
+The three observability signal types answer different questions: **metrics** ("is latency elevated right now, and since when") are cheap, aggregated, and good at detection; **logs** ("what exactly happened on this request") are expensive and good at explanation; **traces** ("where did the time go across services") are good at localization in a distributed call graph. A mature system treats security-relevant signal as **a consumer of the same pipeline**, not a separate stack that has to
+be built and operated twice.
+
+## The pipeline
+
+<GrafanaStackSecurityDiagram />
+
+- **Instrumentation** emits all three signal types from the workload — Prometheus client libraries for metrics (pull-based: the backend scrapes an HTTP endpoint on the workload), or increasingly **OpenTelemetry** as a vendor-neutral instrumentation standard that can export to any compatible backend.
+- **Metrics** flow into a time-series store — Prometheus for a single cluster, or **Mimir** for a horizontally scalable, multi-tenant, long-retention backend compatible with the Prometheus query API (PromQL), which is the usual answer once a single Prometheus instance's retention or cardinality limits become the bottleneck.
+- **Logs** flow into **Loki**, which deliberately indexes only metadata (labels) rather than full log content, keeping it cheaper to operate at scale than a full-text-indexed system, at the cost of slower ad hoc full-text search across unindexed content. **Structured metadata** narrows that trade-off: it attaches extra per-line fields (a pod name, a request ID) to a log line without turning them into indexed labels, so high-cardinality fields stay queryable without inflating the label
+index the way a label would. It needs a recent schema (v13 or later) and the TSDB index to be enabled.
+- **Traces** flow into **Tempo**. Tempo's own index is intentionally small, but **TraceQL** is a full query language, closer to PromQL or LogQL than to a plain trace-ID lookup, that can select traces by span attributes, duration, and structure directly; Grafana's Search UI for Tempo is built on it. Metrics-derived trace discovery (exemplars linking a metric spike to contributing traces) remains a separate, complementary way in.
+- **Grafana** queries all three stores for dashboards, and its **alerting** layer evaluates rules that can span signal types (e.g., "P99 latency metric over threshold AND error-log rate over threshold") before routing to on-call.
+- **Security-relevant signal** — Kubernetes RBAC authorization denials, admission-controller rejections, runtime-detection alerts (see [workload security](/docs/cloud-security/workload-security)), cloud IAM access-denied events — is just more logs and metrics flowing through the same pipeline, correlated in the same Grafana dashboards and alert rules as operational signal, rather than living in a walled-off SIEM nobody on the platform team can query.
+
+## Worked example: security alert rules in PromQL and LogQL
+
+A PromQL rule alerting on a spike in Kubernetes RBAC authorization denials, relative to that cluster's own recent baseline rather than a static threshold, using the apiserver's own `authorization_attempts_total` metric (check the exact `result` label value your Kubernetes version emits for a denial before relying on this; it has changed between versions):
+
+```promql
+sum(rate(authorization_attempts_total{result="denied"}[5m]))
+  by (cluster)
+>
+3 *
+sum(rate(authorization_attempts_total{result="denied"}[1h] offset 1h))
+  by (cluster)
+```
+
+This fires when the 5-minute denial rate is more than 3x the previous hour's rate for the same cluster, which adapts to clusters with naturally different baseline denial rates instead of a single fleet-wide number that is too noisy for some clusters and too insensitive for others.
+
+A LogQL query surfacing admission-rejected pod creations, using structured metadata rather than a parsed label so the rejecting policy name stays queryable without widening the label index:
+
+```logql
+{namespace="production"}
+  | json
+  | admission_decision="deny"
+  | line_format "{{.pod_name}} rejected by {{.policy_name}}: {{.reason}}"
+```
+
+The PromQL rule was checked with `promtool check rules` in a temporary directory outside this repo and parses correctly as a valid alerting rule; the exact `result` label value Kubernetes emits for a denied authorization has changed across versions, so confirm it against `/metrics` on the target cluster before relying on this rule as written. The LogQL query was checked for syntactic validity only, not against a live Loki instance.
+
+## Design decisions and trade-offs
+
+- **A unified pipeline for ops and security signal vs. a dedicated SIEM.** A unified pipeline means one team's instrumentation effort serves both purposes, and correlating "this latency spike happened at the same time as this admission rejection" is a single query instead of a cross-tool investigation. A dedicated SIEM typically offers purpose-built security features (longer retention for compliance, specialized detection rules, case management) that a general observability stack
+doesn't — many mature programs run both, feeding the same raw signal into each, rather than treating it as an either/or choice.
+- **Label-indexed logs (Loki) vs. full-text-indexed logs (Elasticsearch-class systems).** Label indexing is dramatically cheaper to run at high log volume, but ad hoc "find any log line containing this string anywhere" searches are slower; this is a reasonable trade for operational logs where you usually know roughly what you're looking for (a service, a time range) but a weaker fit for security investigations that genuinely need unstructured full-text search across everything — worth
+knowing before standardizing on one log backend for both use cases.
+- **Pull-based (Prometheus scrape) vs. push-based (OpenTelemetry Collector/push) metrics collection.** Pull-based is simpler to reason about for service discovery within a cluster and avoids a thundering-herd push problem; push-based fits ephemeral/short-lived workloads (batch jobs, serverless) that may not live long enough to be scraped, and fits multi-cluster/multi-cloud aggregation better since the workload doesn't need to be network-reachable by a central scraper.
+- **Cardinality control.** A common way a metrics system degrades at fleet scale is unbounded label cardinality (a label containing a user ID or request ID) exploding the number of time series; this needs to be a reviewed convention (what's allowed as a label vs. what belongs in a log line instead), not left to individual teams' instrumentation choices.
+
+## Failure modes and blast radius
+
+- **The observability pipeline itself going down during an incident** is the worst possible time to lose visibility — this is why observability infrastructure is usually held to a *higher* availability bar than the services it monitors, and why alerting on the observability pipeline's own health (is Grafana able to query Mimir right now) is a distinct, critical alert.
+- **Alert fatigue from poorly tuned thresholds** erodes trust in the whole system the same way CSPM/runtime-detection fatigue does (see [workload security](/docs/cloud-security/workload-security)) — an on-call rotation that's paged for noise stops trusting pages for signal.
+- **Security signal buried in high-volume operational logs.** If authorization denials and admission rejections are mixed into the same high-volume stream as routine request logs with no distinct labeling, they're technically "logged" but practically undiscoverable without someone already knowing to look — security-relevant events need their own labels/dashboards/alert rules, not just presence in the pipeline.
+- **Long detection latency from batched/high-latency pipelines.** A pipeline optimized purely for cost (large batch windows, infrequent scrape intervals) can add minutes of latency between an event occurring and it being queryable, which matters a great deal during active incident response — the right trade-off between cost and latency depends on what's actually being monitored.
+
+## Operating and measuring at fleet scale
+
+- Track the observability pipeline's **own SLOs** (ingest latency, query latency, availability) as a first-class service, with its own on-call ownership.
+- Track **alert noise ratio** (pages that led to action vs. pages acknowledged and ignored) per alert rule, and prune/retune rules that trend toward ignored.
+- Track **cardinality growth** per team/service as a leading indicator of cost and performance problems before they become an incident.
+- For security use specifically, track **time from a security-relevant event occurring to it being queryable/alertable**, since this directly bounds how fast a real incident can be detected through this pipeline versus a dedicated security tool.
+
+## Design questions
+
+**"How would you design alerting so that a security-relevant signal (say, a spike in Kubernetes RBAC authorization denials) reliably reaches the right team, not just a general ops channel?"**
+Answer outline: give security-relevant metrics/logs their own labels at the instrumentation or ingestion layer (distinguishing "authz denied" from routine 4xx/5xx noise) so they can be queried and alerted on independently; build an alert rule specifically for anomalous denial rate (a sudden spike, not a static threshold, since baseline denial rate varies by cluster) routed to the security/platform on-call rather than the general service on-call; and periodically test the routing path
+itself (a drill, not just trusting the configuration), the same discipline as testing a break-glass path (see [JIT access notes](/docs/cloud-security/jit-access)).
+
+**"A log pipeline's cost has grown faster than traffic. What do you look at first?"**
+Answer outline: check label/metadata cardinality growth first (the most common silent cost driver), then check whether log volume growth tracks a genuine traffic increase or a change in logging verbosity/retention that nobody consciously decided on; distinguish cost drivers that are "more signal we actually use" from "more volume we're paying to store and never query," and address the latter by tightening retention or sampling rather than cutting signal that's actually in use.
+
+## Sources
+
+- [Grafana Labs: Mimir documentation](https://grafana.com/docs/mimir/latest/)
+- [Grafana Labs: Loki documentation](https://grafana.com/docs/loki/latest/)
+- [Grafana Labs: Tempo documentation](https://grafana.com/docs/tempo/latest/)
+- [Grafana Labs: Grafana alerting documentation](https://grafana.com/docs/grafana/latest/alerting/)
+- [Prometheus: Overview](https://prometheus.io/docs/introduction/overview/)
+- [OpenTelemetry: What is OpenTelemetry](https://opentelemetry.io/docs/what-is-opentelemetry/)
+- [Grafana Labs: TraceQL](https://grafana.com/docs/tempo/latest/traceql/)
+- [Grafana Labs: Loki structured metadata](https://grafana.com/docs/loki/latest/get-started/labels/structured-metadata/)
+- [Kubernetes: apiserver authorization metrics](https://kubernetes.io/docs/reference/instrumentation/metrics/)

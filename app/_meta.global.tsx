@@ -11,6 +11,7 @@ const DOCS_ITEMS: MetaRecord = {
   sre: "SRE",
   infrastructure: "Cloud Engineering",
   platform: "Platform Engineering",
+  "cloud-security": "Cloud & Platform Security",
   "--practice": { type: "separator", title: "Engineering practice" },
   DevSecOps: "Delivery & Operations",
   Tools: "Tools & Runbooks",

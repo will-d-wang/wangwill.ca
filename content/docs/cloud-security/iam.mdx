@@ -1,0 +1,123 @@
+---
+description: "Staff-level study notes on cloud IAM: evaluation logic, role design, workload identity federation, and how AWS, GCP, and Azure differ."
+lastReviewed: "2026-12-13"
+---
+
+# Cloud IAM: AWS, GCP, and Azure
+
+## Mental model
+
+Every cloud resolves an access request the same way in outline: identify the **principal** (who), resolve the **policy** that applies (what they are allowed to do), and evaluate it against the **action and resource** in the request to reach **allow** or **deny**. The clouds disagree on three things that matter in practice: how multiple policies combine, whether a deny can be issued and by what, and how an external identity gets mapped to a cloud principal without a long-lived credential.
+
+## How evaluation differs underneath
+
+<IamEvaluationDiagram />
+
+**AWS.** Within a single account, an identity (user, role, or role session) can have policies attached directly, and a resource can have its own resource-based policy (e.g., an S3 bucket policy); either one granting the action is enough. **Cross-account access is stricter: both sides must independently allow it** — the caller's identity-based policy (or session policy, if the session was assumed with one) *and* the resource's resource-based policy. **Any explicit `Deny` in any
+applicable policy wins**, including Service Control Policies (SCPs) and Resource Control Policies (RCPs) at the AWS Organizations level, and permission boundaries on the identity. SCPs, RCPs, and permission boundaries never grant access; they only cap what an otherwise-allowed identity (or, for RCPs, an otherwise-allowed call against a resource) can do. This makes AWS an "allow if granted on every required side, unless denied somewhere, bounded by a ceiling" model.
+
+**GCP.** IAM bindings (`role` + `members`) are attached at the organization, folder, project, or resource level and **inherit and combine additively down the hierarchy** — a binding at the org level applies to every project below it. Many GCP resources also carry their own resource-level allow bindings, not just inherited ones. GCP's **deny policies** are evaluated as a whole, before allow policies are evaluated at all, not level-by-level — a deny policy anywhere in the resource
+hierarchy can block access regardless of where an allow binding sits. **Principal access boundary (PAB) policies** are a separate, newer mechanism: they can only block access (never grant it) and are bound to principal sets rather than resources, useful for capping what a credential can do even if it leaks.
+
+**Azure.** **Role assignments** (role definition + scope) are additive and inherit down the scope hierarchy (management group → subscription → resource group → resource). **Azure ABAC conditions** can narrow what a role assignment actually grants (e.g., only blobs tagged a certain way). **Deny assignments** exist, but today they cannot be created directly — they are created and managed only by Azure services themselves (such as Deployment Stacks or Service Fabric managed clusters) and
+are marked system-protected; when present, they override any Allow. Azure Blueprints, an older source of deny assignments, is on a phased retirement that started July 31, 2026, retiring fully on January 31, 2027, in favor of Deployment Stacks and Template Specs.
+
+## Role design
+
+Across all three, the staff-level discipline is the same regardless of provider-specific syntax:
+
+- **Start from job functions, not people.** Define roles around what a workload or human needs to *do* (e.g., "deploy to this namespace," "read billing for this project"), then grant that role to principals — never hand-craft a one-off policy per person.
+- **Prefer the provider's fine-grained predefined roles over broad ones.** AWS `AdministratorAccess`, GCP `roles/owner`, and Azure `Owner`/`Contributor` are organizational debt the moment more than one team shares an account/project/subscription.
+- **Scope to the smallest boundary that is operationally sane.** A role bound at the resource level is safer than one bound at the project/account level, but too many resource-level bindings become unmanageable — this is a real trade-off, not a free lunch.
+- **Separate human roles from workload roles.** Humans should assume short-lived, auditable sessions (SSO + role assumption); workloads should use workload identity (below), never a human's credentials or a shared static key.
+
+## Workload identity federation
+
+The highest-leverage control across all three clouds is eliminating long-lived static credentials for things that aren't humans:
+
+- **AWS:** `AssumeRoleWithWebIdentity` lets an external OIDC-compatible identity (e.g., a GitHub Actions OIDC token) exchange a short-lived OIDC token for temporary AWS credentials, scoped by a trust policy that checks the token's issuer and subject claims. For EKS specifically, there are two generations of this: **IRSA** (IAM Roles for Service Accounts) wires a pod's Kubernetes service account token through the cluster's OIDC provider; **EKS Pod Identity**, the newer mechanism,
+removes the OIDC-provider step entirely and associates a role with a service account through an EKS-managed agent, which is simpler to set up and avoids per-cluster OIDC provider management.
+- **GCP:** **Workload Identity Federation** maps an external OIDC/SAML identity to a Google identity, through either of two mechanisms: **impersonation**, where the external principal is granted `roles/iam.workloadIdentityUser` on a service account and then impersonates it, or **direct resource access**, Google's current recommended approach, where IAM roles are granted straight to the federated principal with no service account in between (not every API supports direct access yet).
+GKE's **Workload Identity Federation for GKE** is the in-cluster case, binding a Kubernetes service account to a Google identity without a downloaded key file, and it supports the same impersonation-or-direct-access choice.
+- **Azure:** **Managed identities** (system- or user-assigned) give an Azure resource (a VM, an AKS pod via workload identity federation, a Function) an identity in Microsoft Entra ID (the current name; formerly Azure AD) with no credential to manage at all; **federated identity credentials** extend this to external OIDC issuers the same way as the other two clouds.
+
+The common pattern worth internalizing: **trust is established by a federation/trust configuration that checks an external token's issuer and subject, not by distributing a secret.** Workload identity federation removes the long-lived static key entirely, along with the leak risk that comes with storing one.
+
+## Worked example: a pinned OIDC trust policy
+
+<WorkloadIdentityTokenExchangeDiagram />
+
+A trust policy that checks only the issuer, and not the subject, lets *any* workload from that identity provider assume the role. The fix is to pin `sub` (and usually `aud`) to the exact caller:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com"
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {
+          "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+          "token.actions.githubusercontent.com:sub": "repo:my-org/my-repo:ref:refs/heads/main"
+        }
+      }
+    }
+  ]
+}
+```
+
+The `sub` condition pins to one repository and one branch (`refs/heads/main`), so a workflow running from a fork or a feature branch cannot assume the role even though it shares the same OIDC issuer. The same pattern applies to a Kubernetes service account token: pin `sub` to `system:serviceaccount:<namespace>:<name>` rather than matching the issuer alone.
+
+## Design decisions and trade-offs
+
+- **Fine-grained resource-level policy vs. a small number of broad roles.** Fine-grained is more secure and harder to over-grant, but creates policy sprawl that is difficult to audit at scale and slows down legitimate work. Mitigate with permission boundaries/guardrails (AWS SCPs, GCP org policy, Azure Policy) plus templated roles rather than hand-written ones per team.
+- **Centralized IAM team vs. self-service.** Centralizing every grant creates a bottleneck and pushes teams toward workarounds (shared accounts, over-broad roles granted "to unblock"). Self-service with guardrails (pre-approved role templates, automated approval for low-risk grants, JIT for the rest — see the [JIT access notes](/docs/cloud-security/jit-access)) scales better but requires investment in tooling and review.
+- **Cross-account/cross-project access via role assumption vs. shared service accounts.** Assumption-based access (AWS cross-account roles, GCP service account impersonation, Azure cross-tenant guest access) is auditable per-session; a shared service account used by multiple teams is not, and is a common root cause when an incident can't be attributed to a specific actor.
+- **When *not* to build custom IAM tooling:** if the number of accounts/projects/subscriptions is small and growth is slow, the provider's native console/CLI plus a lightweight Terraform module is usually the right level of investment — a bespoke internal IAM platform is justified only once grant volume or audit burden makes manual review the bottleneck.
+
+## Failure modes and blast radius
+
+- **Privilege escalation via IAM/role-management permissions themselves.** A principal that can modify IAM policy, pass a role to a service, or create new identities can often escalate to broader access than intended — treat IAM-write permissions as equivalent to the broadest permission they could grant, not as "just IAM."
+- **Policy sprawl hiding an effective allow.** AWS's additive-with-override-deny model, GCP's hierarchical inheritance, and Azure's inherited role assignments can all produce an access grant that is not visible by looking at any single policy — only policy *simulators* (AWS IAM Policy Simulator / Access Analyzer, GCP Policy Troubleshooter, Azure "Check access") show the resolved effective permission.
+- **Long-lived static credentials leaking.** A recurring root cause in public cloud breach reports; blast radius is bounded only by what that credential's policy allows, for as long as it takes to detect and rotate.
+- **Trust policy/condition mistakes in workload identity federation** (e.g., a GitHub Actions OIDC trust policy that doesn't pin the repository or branch) can let *any* workload from an external identity provider assume the role, not just the intended one.
+- **Cross-account/cross-tenant blast radius.** A single over-broad trust relationship (an AWS role trustable from "any principal in this account," a GCP service account impersonable by a broad group) turns a single compromised account into a path across every account that trusts it.
+
+## Operating and measuring at fleet scale
+
+- Run **continuous access analysis** (AWS IAM Access Analyzer, GCP Policy Analyzer/Recommender, Entra ID Access Reviews) to find unused permissions and external-access findings, not just at audit time.
+- Track **time-to-revoke** for a departing or role-changed identity, and **percentage of access granted through JIT/time-boxed mechanisms vs. standing access** as a fleet-level metric — standing access should trend down over time.
+- Enforce **guardrails as code** (SCPs/org policy/Azure Policy, reviewed in version control) rather than relying on manual review of every grant; make the guardrail layer the backstop, not the primary control.
+- Alert on **new long-lived credential creation** and **new trust-policy/role-assumption configuration** as security-relevant events, not routine IAM changes.
+
+## Design questions
+
+**"Design the IAM model for a platform where application teams self-serve AWS/GCP/Azure access across 200 projects."**
+Answer outline: centralize account/project/subscription creation and guardrails (SCPs/org policy/Azure Policy, a small number of landing-zone roles) in a platform team; let application teams request access to pre-defined, role-templated grants scoped to their own project/account; route anything outside the template through a JIT/approval flow; require workload identity federation for all workload access, no exceptions; measure standing-access percentage and drive it down.
+
+**"A workload identity federation trust policy is scoped too broadly — how do you find and fix it without an outage?"**
+Answer outline: use the provider's access-analysis tooling to enumerate what actually assumes the role/service account in practice over a lookback window; tighten the trust condition (issuer + subject/repo/branch) to match only observed legitimate callers; stage the tightened policy in audit/dry-run mode where the provider supports it, or roll out behind a short canary window with alerting on denied-but-expected calls, before fully enforcing.
+
+**"Why might a team choose GCP's deny-policy model or Azure's ABAC conditions over AWS's permission boundaries, or vice versa?"**
+Answer outline: these solve overlapping but not identical problems — permission boundaries cap what an identity's *own* policies can grant (useful for "this role can create other roles, but never with more access than X"); deny policies are useful for an org-wide override that should win regardless of what's granted below; ABAC conditions are useful when the same role should behave differently depending on resource attributes (e.g., tags) rather than needing a role per attribute value.
+A mature multi-cloud program uses the equivalent mechanism available on each cloud rather than trying to force one cloud's model onto another.
+
+## Sources
+
+- [AWS: IAM policy evaluation logic](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_evaluation-logic.html)
+- [AWS: Cross-account policy evaluation](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_cross-account-resource-access.html)
+- [AWS: Resource control policies (RCPs)](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_rcps.html)
+- [AWS: IAM Roles for Service Accounts (IRSA)](https://docs.aws.amazon.com/eks/latest/userguide/iam-roles-for-service-accounts.html)
+- [AWS: EKS Pod Identity](https://docs.aws.amazon.com/eks/latest/userguide/pod-identities.html)
+- [GCP: IAM policy hierarchy and evaluation](https://cloud.google.com/iam/docs/resource-hierarchy-access-control)
+- [GCP: Deny policies](https://cloud.google.com/iam/docs/deny-overview)
+- [GCP: Principal access boundary policies](https://cloud.google.com/iam/docs/principal-access-boundary-policies)
+- [GCP: Workload Identity Federation, direct resource access](https://cloud.google.com/iam/docs/workload-identity-federation)
+- [Azure: How Azure RBAC determines if a user has access](https://learn.microsoft.com/en-us/azure/role-based-access-control/overview)
+- [Azure: Azure RBAC deny assignments](https://learn.microsoft.com/en-us/azure/role-based-access-control/deny-assignments)
+- [Azure: Blueprints deprecation](https://learn.microsoft.com/en-us/azure/governance/blueprints/overview)
+- [Azure: Workload identity federation](https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation)

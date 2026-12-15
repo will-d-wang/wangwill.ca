@@ -41,6 +41,23 @@ import { SdlcLifecyclePlacement } from "./components/diagrams/SdlcLifecyclePlace
 import { SdlcReviewablePr } from "./components/diagrams/SdlcReviewablePr";
 import { SecurityIndexLifecycle } from "./components/diagrams/SecurityIndexLifecycle";
 import { RedirectTo } from "./components/RedirectTo";
+import {
+  IamEvaluationDiagram,
+  K8sRbacRequestPathDiagram,
+  JitAccessLifecycleDiagram,
+  SecretsEnvelopeDiagram,
+  WorkloadSecurityLayersDiagram,
+  IacComparisonDiagram,
+  ManagedK8sSharedResponsibilityDiagram,
+  CspmPipelineDiagram,
+  ThreatModelTabletopDiagram,
+  GrafanaStackSecurityDiagram,
+  PlatformToolingOperatingLoopDiagram,
+  PlatformSecurityReferenceArchitectureDiagram,
+  WorkloadIdentityTokenExchangeDiagram,
+  JitGrantExpiryDiagram,
+  SecretSyncRotationDiagram,
+} from "./components/diagrams/CloudSecurityDiagrams";
 
 // Get the default MDX components
 const themeComponents = getThemeComponents();
@@ -92,5 +109,20 @@ export function useMDXComponents() {
     SdlcReviewablePr,
     SecurityIndexLifecycle,
     RedirectTo,
+    IamEvaluationDiagram,
+    K8sRbacRequestPathDiagram,
+    JitAccessLifecycleDiagram,
+    SecretsEnvelopeDiagram,
+    WorkloadSecurityLayersDiagram,
+    IacComparisonDiagram,
+    ManagedK8sSharedResponsibilityDiagram,
+    CspmPipelineDiagram,
+    ThreatModelTabletopDiagram,
+    GrafanaStackSecurityDiagram,
+    PlatformToolingOperatingLoopDiagram,
+    PlatformSecurityReferenceArchitectureDiagram,
+    WorkloadIdentityTokenExchangeDiagram,
+    JitGrantExpiryDiagram,
+    SecretSyncRotationDiagram,
   };
 }

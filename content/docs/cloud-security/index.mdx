@@ -1,0 +1,33 @@
+---
+description: "Staff-level study notes on cloud IAM, Kubernetes RBAC, just-in-time access, secrets, workload security, IaC, managed Kubernetes, CSPM, threat modeling, and observability."
+lastReviewed: "2026-12-13"
+---
+
+# Cloud & Platform Security
+
+These are study and reference notes, written to staff-engineer depth, on the identity, infrastructure, and operational controls that secure a multi-cloud Kubernetes platform. Each page covers the mental model, how the mechanism works underneath, the trade-offs behind common design choices, how it fails, how to operate and measure it at fleet scale, and a short set of design questions with answer outlines.
+
+These are study notes, and the reference architecture below is illustrative.
+
+## Reference architecture (illustrative)
+
+<PlatformSecurityReferenceArchitectureDiagram />
+
+Read it top to bottom: an **identity layer** (cloud IAM, Kubernetes RBAC, and just-in-time elevation) governs who can act. An **infrastructure-as-code layer** (Terraform for the foundation, Crossplane for self-service) provisions **managed Kubernetes** across clouds. Each cluster runs a **workload security** stack — Pod Security Standards, network policy, runtime detection, and secret delivery through a KMS- or Vault-backed External Secrets Operator. **CSPM** continuously scans the
+whole estate for drift from policy, and an **observability** stack collects telemetry from every layer for both operations and security to consume.
+
+## Notes in this set
+
+- **[Cloud IAM: AWS, GCP, and Azure](/docs/cloud-security/iam)** — evaluation logic, role design, workload identity federation.
+- **[Kubernetes RBAC](/docs/cloud-security/k8s-rbac)** — the request path, role design, escalation paths, multi-tenancy, auditing.
+- **[Just-in-time access](/docs/cloud-security/jit-access)** — request, approval, time-limited grant, expiry, break-glass.
+- **[Secret management](/docs/cloud-security/secrets)** — Vault, cloud KMS, External Secrets, envelope encryption, rotation.
+- **[Workload, cluster, and node security](/docs/cloud-security/workload-security)** — Pod Security Standards, policy engines, network policy, runtime detection, image supply chain, node hardening.
+- **[Infrastructure as code: Terraform vs Crossplane](/docs/cloud-security/iac)** — state and reconciliation, when to use each or both, policy as code.
+- **[Managed Kubernetes: EKS, GKE, AKS](/docs/cloud-security/managed-kubernetes)** — shared responsibility, identity integration, upgrades, fleet differences.
+- **[CSPM and Prowler](/docs/cloud-security/cspm)** — how scanning works, triage, prioritization, automated remediation, drift, measurement.
+- **[Threat modeling and tabletop exercises](/docs/Security/threat_model)** — a worked tabletop example and secure architecture review practice.
+- **[Observability: the Grafana stack](/docs/cloud-security/observability)** — metrics, logs, and traces at system level, and their use for security signal.
+- **[Go, Python, and Shell for platform tooling](/docs/cloud-security/platform-tooling)** — controllers, exporters, and operating your own code.
+
+These notes sit alongside the existing [Security](/docs/Security), [Cloud Provider Notes](/docs/DevSecOps/Cloud), and [Kubernetes](/docs/Tools/k8s) notes, which this set cross-links rather than duplicates.

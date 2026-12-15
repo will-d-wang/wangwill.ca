@@ -1,0 +1,67 @@
+---
+description: "Staff-level study notes on managed Kubernetes across EKS, GKE, and AKS: shared responsibility, identity integration, upgrades, and fleet differences."
+lastReviewed: "2026-12-13"
+---
+
+# Managed Kubernetes: EKS, GKE, and AKS
+
+## Mental model
+
+"Managed Kubernetes" means the provider runs the control plane; it does **not** mean the provider secures your workloads, your RBAC, or even your nodes in most configurations. The shared-responsibility line is close to identical in shape across EKS, GKE, and AKS — the differences that actually matter operationally are in **identity integration** and **upgrade mechanics**.
+
+## Shared responsibility
+
+<ManagedK8sSharedResponsibilityDiagram />
+
+**The provider manages**, in all three: control-plane availability and patching, etcd durability and encryption at rest for the control plane's own data, API server certificate management, and control-plane audit log availability (though you still have to turn on and ship the logs).
+
+**The customer always owns**, in all three: RBAC bindings, Pod Security Standards/policy, network policy, workload configuration and secrets, the image supply chain, and — unless using a fully provider-managed node type — node OS patching. This last point is easy to underestimate: a "managed" cluster with self-managed node groups still has unpatched-kernel CVEs as your problem, not the provider's, until you adopt a fully managed node offering.
+
+## Identity integration differences
+
+This is the area where the three clouds genuinely diverge in mechanism, not just terminology:
+
+- **EKS:** Kubernetes has no concept of an IAM principal, so EKS needs an explicit mapping — historically the `aws-auth` ConfigMap, now also **EKS access entries** (the newer, API-driven mechanism) — that maps an IAM user/role ARN to a Kubernetes username and group, which RBAC then authorizes against as usual. Workload-to-AWS access (the reverse direction) goes through **IRSA** or **EKS Pod Identity**, both covered in the [IAM notes](/docs/cloud-security/iam).
+- **GKE:** **Workload Identity Federation** is the native mechanism binding a Kubernetes service account to a Google service account, so a pod authenticates to Google Cloud APIs without a downloaded key. For human access to the Kubernetes API itself, GKE integrates with Google Cloud IAM directly — IAM roles can grant Kubernetes RBAC-equivalent permissions for common cases, and GKE also supports the standard Kubernetes RBAC path for anything finer-grained.
+- **AKS:** **Microsoft Entra ID** integration lets Kubernetes RBAC authorize Entra identities directly, and **Azure RBAC for Kubernetes authorization** can replace Kubernetes-native RBAC entirely with Azure role assignments evaluated against Kubernetes resources — a genuinely different model from the other two, where the *authorization* step itself, not just the identity mapping, moves into the cloud's own IAM system.
+
+## Upgrades
+
+All three run the control plane across multiple availability zones or replicas specifically to keep the API server reachable during an upgrade, but that reduces downtime risk rather than eliminating it — a brief period of degraded availability during the transition is still possible, not a documented guarantee of zero disruption. All three require nodes to be upgraded separately (new node pool + drain/replace is the common, safest pattern across all three, rather than in-place node
+upgrades). The practical differences are mostly about **how much automation is available and how aggressively each provider deprecates old versions**:
+
+- Kubernetes itself ships a new minor version roughly every four months and generally supports each minor version for about 14 months upstream; each managed provider layers its own (usually similar, sometimes shorter) support window on top, and will auto-upgrade a cluster that's fallen out of its support window whether or not you've tested against the new version — which is the real operational risk: an ignored cluster gets force-upgraded on the provider's timeline, not yours.
+- All three offer some form of automated node upgrade orchestration (surge upgrades, upgrade channels/release channels) that trades a small amount of control for not having to hand-roll a safe node replacement process — worth adopting unless you have a specific reason to control node replacement order more tightly than the provider's defaults allow.
+
+## Fleet differences worth designing around
+
+- **Default network policy enforcement** differs by CNI choice and cluster mode more than by cloud. On GKE, **Dataplane V2** (Cilium-based) is the default for every new Autopilot cluster and always enforces `NetworkPolicy` there with no way to turn it off; a GKE **Standard** cluster has to opt into Dataplane V2 **at creation time** — it cannot be enabled on an existing cluster — and Calico remains the alternative on Standard for teams that don't make that choice up front. AKS and EKS
+both support `NetworkPolicy` but need a specific CNI or add-on chosen explicitly (Azure CNI with Calico on AKS; Amazon VPC CNI's native policy support, added in 2023 and off by default on new clusters, or Calico/Cilium, on EKS) rather than getting it for free with the default networking choice. Verify per cluster, not by cloud name alone.
+- **Encryption-at-rest for Secrets is already on by default on all three, but at different layers, and that distinction matters.** EKS enables envelope encryption of Kubernetes API data (including Secrets) by default on clusters running Kubernetes 1.28 and later. GKE encrypts Secrets, and all other customer content, at rest by default as part of its standard storage encryption; the optional add-on there is **application-layer secrets encryption**, an extra KMS-backed layer on top of
+the always-on default, not the thing that turns encryption on in the first place. AKS's underlying Azure Storage encrypts all data at rest by default (AES-256); its separate, optional **customer-managed-key KMS provider** integration with Key Vault lets you supply your own key for the Kubernetes-secrets layer instead of relying on the platform-managed key. In short: baseline at-rest encryption is not something you opt into on any of the three — what's optional is swapping in a
+*customer-managed* key for an extra layer, which is a materially smaller fix than it sounds.
+- **Node identity and metadata endpoint exposure** defaults differ enough across clouds (and change between provider releases) that the correct action is the same on all three: explicitly verify and, where needed, restrict pod access to the node's cloud metadata endpoint, rather than trusting a remembered default.
+
+## Design questions
+
+**"A security review finds that the customer-managed-key layer for Secrets encryption is missing on half the fleet's EKS/GKE/AKS clusters, even though baseline at-rest encryption is on everywhere. How do you fix it at fleet scale?"**
+Answer outline: first confirm what's actually missing — baseline encryption is on by default on all three, so this is almost always a gap in the *optional customer-managed-key* layer (EKS envelope encryption with your own KMS key, GKE application-layer secrets encryption, AKS's Key Vault–backed KMS provider), not a total absence of encryption. Treat it as a configuration-drift/CSPM finding (see [CSPM notes](/docs/cloud-security/cspm)) that a fleet-wide scanner should catch going
+forward. Check each provider's own docs for whether the customer-managed-key layer can be enabled on an existing cluster without recreation — this varies by provider and changes over time, so verify current behavior rather than assuming a rebuild is required; where it genuinely can't be added in place, size that subset as a real migration project and close the CSPM gap with an admission/provisioning-time check so new clusters can't be created without the key configured.
+
+**"How would you design identity integration consistently across EKS, GKE, and AKS for a platform team that owns all three?"**
+Answer outline: don't try to force one cloud's model (e.g., Azure RBAC-for-Kubernetes replacing native RBAC) onto the others; instead standardize at the layer above — a consistent set of Kubernetes `ClusterRole`s and naming conventions applied identically on every cluster regardless of cloud, with each cloud's own native mechanism (access entries, Workload Identity Federation, Entra integration) doing the cloud-specific half of mapping an external identity to those same
+Kubernetes-native roles, so RBAC review and tooling built against Kubernetes objects works unmodified across the fleet.
+
+## Sources
+
+- [AWS EKS: Grant IAM users and roles access to Kubernetes APIs (access entries)](https://docs.aws.amazon.com/eks/latest/userguide/access-entries.html)
+- [AWS EKS: EKS Pod Identity](https://docs.aws.amazon.com/eks/latest/userguide/pod-identities.html)
+- [GCP GKE: Workload Identity Federation for GKE](https://cloud.google.com/kubernetes-engine/docs/concepts/workload-identity)
+- [Azure AKS: Azure RBAC for Kubernetes Authorization](https://learn.microsoft.com/en-us/azure/aks/manage-azure-rbac)
+- [Azure AKS: Integrate Microsoft Entra ID with AKS](https://learn.microsoft.com/en-us/azure/aks/azure-ad-rbac)
+- [Kubernetes: Version skew policy and support window](https://kubernetes.io/releases/version-skew-policy/)
+- [AWS EKS: Secrets encryption with envelope encryption](https://docs.aws.amazon.com/eks/latest/userguide/enable-kms.html)
+- [GCP GKE: Encryption of data at rest, and application-layer secrets encryption](https://cloud.google.com/kubernetes-engine/docs/how-to/encrypting-secrets)
+- [Azure AKS: Bring your own keys (KMS) for etcd encryption](https://learn.microsoft.com/en-us/azure/aks/azure-disk-customer-managed-keys)
+- [GCP GKE: Dataplane V2 and NetworkPolicy enforcement](https://cloud.google.com/kubernetes-engine/docs/concepts/dataplane-v2)
+- [AWS: VPC CNI network policy support](https://docs.aws.amazon.com/eks/latest/userguide/cni-network-policy.html)

@@ -1,0 +1,158 @@
+---
+description: "Staff-level study notes on infrastructure as code: Terraform compared with Crossplane, state and reconciliation, when to use each or both, and policy as code."
+lastReviewed: "2026-12-13"
+---
+
+# Infrastructure as code: Terraform vs. Crossplane
+
+## Mental model
+
+Both tools make infrastructure declarative and version-controlled, but they implement the "make reality match the desired state" loop completely differently, and that difference is the whole story: **Terraform runs the loop once, when triggered; Crossplane runs the loop forever, continuously.**
+
+## Two control loops
+
+<IacComparisonDiagram />
+
+**Terraform.** Configuration is written in HCL, and Terraform computes a plan by diffing that configuration against a **state file** (which records what Terraform believes it last created). An `apply` executes the plan against the relevant cloud APIs via a provider. This is a **one-shot run**, almost always triggered from CI on a merge to the infrastructure repo. Between runs, nothing is actively watching for drift — if someone changes a resource by hand in the console, Terraform won't
+know until the next `plan` is run and shows an unexpected diff.
+
+**Crossplane.** Infrastructure is described as Kubernetes **custom resources** (e.g., a `Bucket` or `CloudSQLInstance` CR), and Crossplane's **providers run as Kubernetes controllers** that continuously watch those custom resources, exactly like any other Kubernetes operator's reconcile loop. There's no separate state file — the "state" is just the live custom resource plus whatever the cloud API currently reports. Drift between the custom resource's desired spec and live cloud state
+is detected and corrected automatically on each provider's own poll/reconcile interval, not instantly — correction lands within that interval, not literally within seconds, with no triggered run required.
+
+**Crossplane v2 changed the resource model.** As of Crossplane v2, Composite Resources (XRs) are namespaced by default, and a `CompositeResourceDefinition` using `apiVersion: apiextensions.crossplane.io/v2` must declare a `scope` field (`Namespaced`, `Cluster`, or `LegacyCluster`). Namespaced XRs **no longer use Claims** — the separate claim CRD that v1 generated via `claimNames` is gone for them, since application teams now create the namespaced XR directly; `LegacyCluster` scope
+exists specifically to keep the old v1 claim-based behavior for configurations that haven't migrated. All Managed Resources are namespaced in v2 as well, and `writeConnectionSecretToRef` is no longer supported directly on a v2 XR — a Composition has to compose a `Secret` itself to hand back connection details.
+
+## When to use each, or both
+
+- **Terraform fits the foundation**: accounts/projects/subscriptions, networking, the IAM/landing-zone layer — things that change rarely, are usually changed deliberately by a platform team, and benefit from an explicit, reviewable plan before every change (you generally want a human to see "this will delete the production VPC" before it happens, not have a controller silently reconcile that away).
+- **Crossplane fits self-service**: letting application teams request infrastructure (a database, a bucket, a cache) through the same Kubernetes API they already use for their workloads, with the platform team defining a **Composition** (effectively a template) that encodes safe defaults, so a team requesting "a small Postgres instance" can't accidentally request an internet-exposed one. Continuous reconciliation also means configuration drift self-heals without anyone running a job.
+- **Mixed usage is common and often the right answer:** Terraform provisions and owns the account, network, and cluster foundation; Crossplane runs *inside* that foundation and exposes a deliberately narrow, policy-guarded slice of infrastructure types to application teams, so the blast radius of a bad self-service request is bounded by what the platform team chose to expose, not by what the underlying cloud API allows.
+- **When not to introduce Crossplane at all:** if there's no real self-service need (a small number of teams, infrequent infra requests, a platform team that's comfortable being the bottleneck), Crossplane adds an entire extra control-plane dependency (its own controllers, CRDs, provider credentials, and upgrade lifecycle) for a problem Terraform-plus-a-ticket-queue already solves adequately.
+
+## Policy as code and safe defaults
+
+- **Terraform:** policy is usually enforced *before* apply — `terraform plan` output evaluated by OPA/Sentinel/Conftest in CI, blocking a merge that would create a resource violating policy (an unencrypted bucket, a security group open to `0.0.0.0/0`). This is a **gate**, and it only runs when someone runs Terraform.
+- **Crossplane:** policy can be enforced the same CI-gate way on the Composition/claim definitions themselves, but because reconciliation is continuous, it can *also* be enforced as an admission-time Kubernetes policy (Kyverno/Gatekeeper validating the custom resource at creation, the same mechanism used for workload security — see [those notes](/docs/cloud-security/workload-security)) and the Composition itself is the primary safe-default mechanism: if the template never exposes a
+"make this public" field, a requester can't create a non-compliant resource by construction, which is a stronger guarantee than a policy check that merely blocks the request after the fact.
+- **Templates over tribal knowledge either way:** a Terraform module registry or a set of Crossplane Compositions, each encoding the organization's actual safe defaults (encryption on, least-privilege IAM pre-wired, logging enabled), turns "did the author remember to configure this securely" into "it's not possible to configure it insecurely through the template" — this is a materially stronger security property than code review catching the same mistake.
+
+## Worked examples
+
+**A Terraform plan-time guardrail, tested with Rego.** The policy below denies any `aws_s3_bucket` whose plan does not also enable encryption, mirroring the "gate before apply" pattern described above:
+
+```rego
+package terraform.s3
+
+import rego.v1
+
+deny contains msg if {
+  bucket_count := count([r | some r in input.resource_changes; r.type == "aws_s3_bucket"])
+  sse_count := count([r | some r in input.resource_changes; r.type == "aws_s3_bucket_server_side_encryption_configuration"])
+  bucket_count > sse_count
+  msg := "every aws_s3_bucket must have a matching server-side encryption configuration"
+}
+```
+
+```rego
+package terraform.s3_test
+
+import rego.v1
+import data.terraform.s3.deny
+
+test_denies_bucket_without_encryption if {
+  deny_count := count(deny) with input as {
+    "resource_changes": [
+      {"type": "aws_s3_bucket", "name": "logs"},
+    ],
+  }
+  deny_count > 0
+}
+
+test_allows_bucket_with_encryption if {
+  deny_count := count(deny) with input as {
+    "resource_changes": [
+      {"type": "aws_s3_bucket", "name": "logs"},
+      {"type": "aws_s3_bucket_server_side_encryption_configuration", "name": "logs"},
+    ],
+  }
+  deny_count == 0
+}
+```
+
+**A Crossplane v2 Composition**, updated for the v2 resource model (namespaced XR, no claim, explicit `scope`):
+
+```yaml
+apiVersion: apiextensions.crossplane.io/v2
+kind: CompositeResourceDefinition
+metadata:
+  name: xpostgresinstances.example.org
+spec:
+  scope: Namespaced
+  group: example.org
+  names:
+    kind: XPostgresInstance
+    plural: xpostgresinstances
+  versions:
+    - name: v1alpha1
+      served: true
+      referenceable: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              properties:
+                storageGB:
+                  type: integer
+                  default: 20
+---
+apiVersion: apiextensions.crossplane.io/v2
+kind: Composition
+metadata:
+  name: xpostgresinstances.aws
+spec:
+  compositeTypeRef:
+    apiVersion: example.org/v1alpha1
+    kind: XPostgresInstance
+  mode: Pipeline
+  pipeline:
+    - step: render-rds-instance
+      functionRef:
+        name: function-patch-and-transform
+```
+
+The Rego policy's two tests both pass under `opa test` (checked in a temporary directory outside this repo). The Crossplane YAML was checked for syntactic validity only, not applied to a live cluster, since validating it fully would need a running Crossplane control plane with the referenced function installed.
+
+## Failure modes and blast radius
+
+- **State file corruption or loss (Terraform).** Losing state does not, by itself, make Terraform destroy anything — Terraform only acts on resources it can see in state or plan to create new ones. The real damage is indirect: with no state, Terraform believes none of the real resources exist, so a re-`apply` will try to **create duplicates** (which often fails loudly with a "already exists" provider error, rather than silently destroying the original) and every later `plan` becomes
+useless until state is reimported or restored from the backend's versioning. Remote state with locking and versioning is not optional at any real scale; for the S3 backend specifically, native S3 locking via `use_lockfile` (Terraform 1.10+) is replacing the older DynamoDB-table locking pattern, which Terraform 1.11 marked deprecated.
+- **Terraform drift going undetected between runs.** Because nothing watches continuously, an out-of-band change (manual console edit, another automation touching the same resource) can persist, unnoticed, until the next plan — and if that next plan is "fix forward" without review, the drift can get silently baked in as the new normal rather than investigated.
+- **Crossplane controller/provider credential compromise.** Because Crossplane's providers run continuously with standing cloud credentials to reconcile infrastructure, a compromise of the Crossplane control plane (or its provider's service account) is roughly equivalent to compromising whatever IAM role that provider holds — scope provider credentials as tightly as the narrowest set of resource types the fleet's Compositions actually need, not broadly "to be safe."
+- **A bad Composition change reconciling broadly and immediately.** Because Crossplane acts continuously, a mistake in a widely-used Composition can propagate to every resource created from it far faster than a Terraform module bug would (which only affects the next `apply`) — Composition changes deserve the same staged-rollout discipline as a code deploy, not a single global update.
+
+## Operating and measuring at fleet scale
+
+- For Terraform: track **drift-detection run frequency** (a scheduled `plan` in CI even without applying) and **time from detected drift to resolution**, since nothing else will surface drift between deliberate runs.
+- For Crossplane: track **reconciliation error rate and mean reconcile latency per provider** (the same controller health metrics as any operator — see [platform tooling notes](/docs/cloud-security/platform-tooling)), and alert on a provider stuck unable to reconcile, since that silently stops self-healing rather than failing loudly.
+- For both: require **policy-as-code checks in the same CI/admission path for every change**, track **percentage of infrastructure created through an approved template/Composition vs. hand-written**, and drive hand-written toward zero for anything touching production.
+
+## Design questions
+
+**"When would you deliberately choose Terraform over Crossplane for something that could go either way, like a per-team S3 bucket?"**
+Answer outline: if teams request these rarely and a PR-reviewed Terraform module with a short turnaround is fast enough, the simpler single-tool setup wins; if the request volume is high enough that teams are waiting on a platform team's review queue regularly, or if teams need the resource to show up alongside their own Kubernetes-native resources (same API, same tooling, same RBAC model), that's the signal to move it to a Crossplane Composition instead.
+
+**"A self-service Crossplane Composition let a team accidentally create a publicly-readable storage bucket. How do you prevent a recurrence, not just fix this instance?"**
+Answer outline: fix the immediate exposure first (revoke public access, rotate anything that bucket could have exposed); then remove the ability to set that field from the Composition/claim schema entirely rather than only adding a policy check — a field that doesn't exist in the template can't be misused, where a policy check can be missed, disabled, or have a gap; add the specific misconfiguration pattern to admission-time policy as a defense-in-depth backstop in case a future
+Composition reintroduces a similar gap.
+
+## Sources
+
+- [Terraform: State](https://developer.hashicorp.com/terraform/language/state)
+- [Terraform: Plan and apply](https://developer.hashicorp.com/terraform/cli/run)
+- [Crossplane: Compositions](https://docs.crossplane.io/latest/composition/compositions/)
+- [Crossplane: What's new in v2](https://docs.crossplane.io/latest/whats-new/)
+- [Crossplane: Upgrading to Crossplane v2](https://docs.crossplane.io/v2.3/guides/upgrade-to-crossplane-v2/)
+- [Terraform: S3 backend, native locking vs. DynamoDB](https://developer.hashicorp.com/terraform/language/backend/s3)
+- [Open Policy Agent: Terraform policy guide](https://www.openpolicyagent.org/docs/latest/terraform/)

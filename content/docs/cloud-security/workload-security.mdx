@@ -1,0 +1,109 @@
+---
+description: "Staff-level study notes on workload, cluster, and node security: Pod Security Standards, policy engines, network policy, runtime detection, image supply chain, and node hardening."
+lastReviewed: "2026-12-13"
+---
+
+# Workload, cluster, and node security
+
+## Mental model
+
+No single control stops a determined attacker who's already landed code execution somewhere in the fleet. The discipline is **defense in depth**: each layer should assume the layer before it failed, and narrow what that failure can still do — from what gets built, to what gets admitted, to what it can reach on the network, to what it can do on the node, to how fast an anomaly is noticed.
+
+## The layers
+
+<WorkloadSecurityLayersDiagram />
+
+**Image supply chain.** Build from a minimal, pinned base image (digest, not a mutable tag); scan every image for known CVEs before it's allowed to run (Trivy, Grype, or a cloud-native equivalent); sign images (Sigstore/cosign) and verify the signature at admission time so only images built by your own pipeline can run; maintain an SBOM so "are we exposed to CVE-X" is a query, not a fire drill.
+
+**Admission control and Pod Security Standards.** Kubernetes ships three built-in **Pod Security Standards** levels — `privileged` (no restrictions), `baseline` (blocks known privilege escalations like host namespaces and privileged containers, while allowing `capabilities.add` to name any of a 14-item list that includes `AUDIT_WRITE` and `NET_BIND_SERVICE`), and `restricted` (further requires non-root and dropping `ALL` capabilities, with `NET_BIND_SERVICE` the *only* one allowed back, plus
+seccomp) — enforced per-namespace via the built-in **Pod Security admission** controller, which supports `enforce`, `audit`, and `warn` modes per namespace label, so a stricter level can be rolled out in audit-only mode before it blocks anything. A policy engine (OPA Gatekeeper or Kyverno) layers on top for anything the built-in standards don't cover: requiring resource limits, blocking `:latest` tags, requiring a signed image, enforcing naming/labeling conventions needed by other
+automation.
+
+**Network policy.** Kubernetes `NetworkPolicy` objects are **allow-list and additive**, and enforcement is **per direction**: a policy with only an `ingress` selector leaves that pod's egress unrestricted, and vice versa, so isolating a pod both ways needs both sections. With no policy at all, all pods can reach all pods; the moment any policy selects a pod on a given direction, that pod's traffic in that direction is restricted to what the policies allow. Critically, **`NetworkPolicy`
+is an API, not a feature of Kubernetes core** — it only takes effect if the cluster's CNI plugin implements it. Calico, Cilium, and Kube-router enforce it; Flannel does not; the AWS VPC CNI added enforcement support in 2023 but it is not on by default on every new cluster. Check the CNI before assuming a `NetworkPolicy` does anything. The practical default worth adopting fleet-wide, once enforcement is confirmed, is a **default-deny policy per namespace**, with explicit allow rules
+added per legitimate east-west path — this makes "what can reach what" an auditable, reviewable artifact instead of an emergent property of whatever happened to get deployed.
+
+**Node hardening.** Follow a CIS Benchmark for the node OS and for the kubelet/container-runtime configuration; isolate workloads by trust level onto separate node pools (don't run untrusted or multi-tenant workloads on the same nodes as privileged/control-plane-adjacent ones); disable the cloud metadata endpoint's reachability from pods, or require IMDSv2-style token hops, so a container escape or SSRF can't trivially harvest node/cloud credentials from the metadata service.
+
+**Runtime detection.** Image scanning and admission control are point-in-time; runtime detection (Falco, or a cloud-native equivalent) watches actually-running containers for anomalous syscalls, unexpected process execution (a shell spawned inside a container that should never spawn one), or unexpected network connections, and is the layer that catches what got through everything upstream of it, or what was benign at build time and became malicious only at runtime (a dependency
+compromised after the image was scanned, for example).
+
+All five layers should emit into the same [observability stack](/docs/cloud-security/observability) rather than five disconnected tools, so a single incident can be traced across layers instead of requiring five separate investigations.
+
+## Design decisions and trade-offs
+
+- **`restricted` Pod Security Standard everywhere vs. per-namespace exceptions.** `restricted` is the right default, but some legitimate workloads (certain CNI/CSI components, some monitoring agents) genuinely need host access and can't run under it — maintain a short, reviewed exception list per namespace rather than loosening the cluster-wide default.
+- **Default-deny network policy vs. "add policy only where it matters."** Default-deny is more work upfront (every legitimate path needs an explicit allow rule, and misses cause real outages) but makes lateral movement after a single pod compromise genuinely hard; "add policy only where it matters" is faster to roll out but means most of the cluster is flat and a single compromised pod can reach almost anything.
+- **Signature verification at admission vs. scanning in CI only.** CI-time scanning catches known CVEs at build time but doesn't stop someone from deploying an unscanned or tampered image directly to the cluster; admission-time signature verification closes that gap but adds an availability dependency on the signing/verification service being reachable from the admission path.
+- **When runtime detection is overkill:** a small, low-risk internal tool with no sensitive data and no external network exposure may not justify the operational cost of tuning a runtime detection system (alert fatigue from false positives is real); it's a better investment concentrated on workloads that touch sensitive data, have external network exposure, or run third-party/less-trusted code.
+
+## Failure modes and blast radius
+
+- **A `baseline`/`privileged`-level namespace used "temporarily" for a quick fix** that never gets reverted is one of the most common ways defense in depth erodes in practice — exceptions need an expiry and an owner, not just an approval.
+- **A missing default-deny network policy on a newly created namespace** silently flattens the network boundary for every workload in it until someone notices — this is why default-deny should be enforced by a policy engine at namespace-creation time, not left to each team to remember.
+- **Runtime detection tuned so loosely it never alerts, or so tightly it's ignored** — both failure modes defeat the layer; the fix is iterating on detection rules against real workload behavior, not deploying a default ruleset and walking away.
+- **Node-level compromise bypassing every pod-level control** — if a container escape or a vulnerable kubelet/CRI gives host-level access, Pod Security Standards and network policy (which operate at the pod/API level) don't apply anymore; this is why node hardening and keeping the node OS/runtime patched is a distinct layer, not redundant with the pod-level controls.
+
+## Operating and measuring at fleet scale
+
+- Track **percentage of namespaces enforcing `restricted` Pod Security**, **percentage of namespaces with a default-deny network policy**, and **mean image scan-to-patch time for critical CVEs** as fleet-level security posture metrics, the same way CSPM tracks cloud configuration (see [CSPM notes](/docs/cloud-security/cspm)) — workload security benefits from the same scan → triage → remediate → re-scan loop.
+- Alert on **any successful admission of a `privileged` pod** and **any runtime-detection high-severity finding** as pages, not tickets.
+- Roll out a tightened **Pod Security Standard** in `audit`/`warn` mode first, since the admission controller supports that natively, and only flip to `enforce` once the audit log is clean. `NetworkPolicy` has no equivalent built-in dry-run mode in the API itself — the closest substitute is a CNI-level flow-log/observability tool (for example Cilium's Hubble, or cloud VPC flow logs) to see what traffic is actually flowing before writing allow rules, then rolling out default-deny behind
+that evidence rather than guessing.
+
+## Design questions
+
+**"How do you roll out default-deny network policy across an existing fleet of 50 clusters without breaking anything?"**
+Answer outline: first confirm every cluster's CNI actually enforces `NetworkPolicy` at all — a default-deny rollout on a Flannel cluster would silently do nothing. Since the API itself has no audit mode, capture what traffic is actually flowing per namespace over a representative window using CNI-level flow logs (Hubble, VPC flow logs, or equivalent), not the policy objects themselves; generate explicit allow rules from that observed traffic, including DNS egress, which is the most
+common rollout breakage (treat anything unseen as suspect, worth a manual check before allowing); roll out default-deny-plus-generated-allow-rules cluster by cluster, starting with lowest-risk/lowest-traffic clusters, watching for failures via the same observability pipeline; only after it's holding cleanly fleet-wide do you treat default-deny as the required baseline for all new namespaces.
+
+### A default-deny guardrail with DNS allowed
+
+A common way a first default-deny rollout breaks workloads is blocking DNS resolution, since cluster DNS lives outside the namespace being locked down:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: payments
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress", "Egress"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-egress
+  namespace: payments
+spec:
+  podSelector: {}
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - namespaceSelector: {}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+```
+
+`default-deny-all` selects every pod in the namespace for both directions, so nothing is reachable and nothing can reach out by default. `allow-dns-egress` then re-opens egress to port 53 on UDP and TCP to any namespace, which covers cluster DNS regardless of which namespace `kube-dns`/CoreDNS runs in. Add further allow rules per legitimate path on top of this pair.
+
+**"A runtime detection tool flags a shell spawned inside a production container. What's your triage?"**
+Answer outline: check whether this is an expected operational action (an on-call engineer running `kubectl exec` for debugging) via the JIT/audit trail for that session first, since that's the most common benign cause; if it's not attributable to a known session, treat it as a live compromise — isolate the pod (network-policy it off or cordon/evict depending on severity), pull image and runtime forensics before the pod is recycled, and check what that workload's service account and
+secrets access could have exposed, bounding blast radius from the RBAC/secrets angle as well as the runtime angle.
+
+## Sources
+
+- [Kubernetes: Pod Security Standards](https://kubernetes.io/docs/concepts/security/pod-security-standards/)
+- [Kubernetes: Pod Security Admission](https://kubernetes.io/docs/concepts/security/pod-security-admission/)
+- [Kubernetes: Network Policies](https://kubernetes.io/docs/concepts/services-networking/network-policies/)
+- [Kubernetes: Network Policy provider support (which CNIs enforce it)](https://kubernetes.io/docs/concepts/services-networking/network-policies/#prerequisites)
+- [Kubernetes: Pod Security Standards capability lists per level](https://kubernetes.io/docs/concepts/security/pod-security-standards/)
+- [CIS Benchmarks: Kubernetes](https://www.cisecurity.org/benchmark/kubernetes)
+- [Falco: documentation](https://falco.org/docs/)
+- [OPA Gatekeeper: documentation](https://open-policy-agent.github.io/gatekeeper/website/docs/)
+- [Kyverno: documentation](https://kyverno.io/docs/)
+- [Sigstore / cosign: documentation](https://docs.sigstore.dev/)

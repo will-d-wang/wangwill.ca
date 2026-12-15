@@ -1,0 +1,103 @@
+---
+description: "Staff-level study notes on cloud security posture management (CSPM), including Prowler: how it works, triage, prioritization, automated remediation, drift, and measuring it."
+lastReviewed: "2026-12-13"
+---
+
+# CSPM, including Prowler
+
+## Mental model
+
+A CSPM tool is a **continuous, read-only auditor of cloud configuration against a known-good baseline** — it answers "is this account/project/subscription configured the way we intended," not "is anything actively exploiting us right now" (that's a different discipline — detection and response). The value of CSPM comes almost entirely from what happens *after* the scan: a pile of findings nobody triages is noise, not a security program.
+
+## How it works
+
+<CspmPipelineDiagram />
+
+[**Prowler**](https://github.com/prowler-cloud/prowler) is an open-source CSPM tool that authenticates to a cloud account with **read-only** credentials and runs a large library of checks against frameworks like the **CIS Benchmarks** and provider-specific best practices (it supports AWS, GCP, Azure, and Kubernetes), each check mapping a specific resource configuration (a security group rule, a storage bucket's public-access setting, an IAM policy) to a pass/fail result. The checks run
+read-only against each cloud's APIs, so running it doesn't itself change anything — it's safe to run broadly and often.
+
+The pipeline that makes those findings useful:
+
+1. **Scan** every account/project/subscription on a schedule (not just once), because configuration drifts and new resources get created continuously.
+2. **Deduplicate and triage.** Raw findings are triaged by **risk**, which is severity combined with exploitability (is this actually reachable — an open security group on a resource with no public IP is a different risk than one with a public IP) and blast radius (a finding on a production data store outranks the same finding on a disposable dev sandbox) — triaging by severity label alone produces a backlog sorted by the tool's opinion, not by actual organizational risk.
+3. **Route** high-priority findings to either **auto-remediation** (a guarded, reversible, tested pipeline that fixes known-safe-to-automate classes of finding — closing an obviously-wrong-by-default open port, for instance) or a **ticket to the owning team with a deadline**, for anything where automated remediation risk of breaking something legitimate is too high to blanket-apply.
+4. **Re-scan on a schedule** to confirm the fix actually held (not just that a ticket was closed) and to catch new drift — configuration that was fine yesterday and isn't today, because someone (or some automation) changed it.
+5. **Feed metrics back into prevention** — the same finding recurring repeatedly across teams is a signal to add an **admission-time or provisioning-time guardrail** (an SCP/org policy, a Terraform policy-as-code check — see [IaC notes](/docs/cloud-security/iac)) that makes the misconfiguration impossible to create in the first place, rather than relying on CSPM to keep catching it after the fact.
+
+## Worked example: a Prowler finding traced to a fix
+
+Running Prowler against a single AWS account's S3 checks:
+
+```sh
+prowler aws --service s3 --output-formats json-ocsf --output-directory ./prowler-out
+```
+
+A simplified illustration of what one failing finding from that run means, not the literal OCSF-formatted output Prowler actually writes:
+
+```json
+{
+  "check_id": "s3_bucket_public_access_block",
+  "status": "FAIL",
+  "severity": "critical",
+  "resource_id": "arn:aws:s3:::example-reports-bucket",
+  "status_extended": "S3 Bucket example-reports-bucket does not have Public Access Block enabled."
+}
+```
+
+The fix for this specific class of finding is one Terraform resource, applied once and then guarded by policy so it cannot regress:
+
+```hcl
+resource "aws_s3_bucket_public_access_block" "reports" {
+  bucket                  = aws_s3_bucket.reports.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+```
+
+Closing the individual bucket is the ticket; the durable fix is adding this block to the organization's S3 bucket module so every future bucket gets it by construction, and adding the equivalent check to CI policy-as-code (see [IaC notes](/docs/cloud-security/iac)) so a bucket missing it fails the plan rather than waiting for the next Prowler run to catch it. The `prowler` command was not run against a live AWS account for this note, and the JSON above is a simplified illustration
+rather than real OCSF output; the Terraform resource's arguments were checked with `terraform validate` in a temporary directory outside this repo.
+
+## Design decisions and trade-offs
+
+- **Open-source (Prowler) vs. commercial CSPM.** Prowler is free, fully inspectable, and runs anywhere you can run a container — strong fits for teams that want to own and customize checks, or that are cost-sensitive. Commercial platforms typically add a managed UI, broader out-of-the-box integrations (ticketing, SOAR, asset inventory correlation), and vendor-maintained check coverage as cloud services evolve — worth the cost once the volume of findings and the integration surface
+outgrows what a self-hosted open-source tool comfortably handles.
+- **Prioritizing by severity label alone vs. risk-scoring with exploitability and blast radius.** Severity-only triage is simpler to stand up but reliably mis-ranks work — a "high" severity finding on an isolated, air-gapped resource can matter less than a "medium" on an internet-facing production system. Risk-based triage requires maintaining accurate asset context (what's internet-facing, what's production, what holds sensitive data) which is itself an investment, but it's the
+difference between a backlog that gets worked in the right order and one that doesn't.
+- **Auto-remediation vs. ticket-and-deadline.** Auto-remediation closes findings fast and consistently but carries real risk of breaking something that depended on the "misconfigured" state for a legitimate reason (a security group rule that looks wrong but is actually needed) — reserve it for narrow, well-tested, reversible classes of finding, and route everything else to a human with a deadline and clear ownership.
+- **When CSPM alone isn't enough:** CSPM tells you configuration is wrong; it doesn't tell you whether something is actively being exploited, and it generally doesn't cover workload-level runtime behavior (that's [workload security](/docs/cloud-security/workload-security)'s runtime-detection layer) or identity *usage* patterns (that's closer to the access-analysis tooling discussed in the [IAM notes](/docs/cloud-security/iam)). A mature program treats CSPM as one input among several,
+not the whole security posture story.
+
+## Failure modes and blast radius
+
+- **Finding fatigue.** A scanner that produces thousands of ungrouped, unprioritized findings trains teams to ignore the tool entirely — the failure mode isn't "we missed a finding," it's "we stopped looking at any of them."
+- **Auto-remediation breaking something legitimate.** An automated fix applied without a dry-run/staging step can cause an outage that's worse than the original misconfiguration's actual risk — this is why auto-remediation needs to be reversible and narrowly scoped, with a clear rollback path.
+- **Findings that get "fixed" in the console but drift back.** If a finding is closed manually rather than through code/IaC, the next person (or the next Terraform apply, if the IaC wasn't also updated) can silently reintroduce it — re-scanning on a schedule is what catches this, which is why a one-time scan is close to worthless compared to a continuous one.
+- **Stale or over-privileged scanner credentials.** The CSPM tool's own read access, across every account, is itself a high-value target; if those credentials are over-scoped (write access it doesn't need, or credentials not rotated/monitored like any other privileged access) the scanner becomes a single point of compromise with visibility into the entire estate's configuration.
+
+## Operating and measuring at fleet scale
+
+- **Mean time to remediate (MTTR)** per severity/risk tier is the headline metric — not "number of open findings," which rewards never scanning rather than actually fixing things.
+- **Recurrence rate** — the same finding type reappearing after being closed is a stronger signal that a guardrail is needed than the raw finding count; a program maturing over time should show recurrence trending down as more classes of finding get prevented at admission/provisioning time instead of caught after the fact.
+- **Coverage** — percentage of accounts/projects/subscriptions actually being scanned on schedule; a CSPM program with gaps in coverage is giving a false sense of security about the parts it doesn't see.
+- **Scanner credential hygiene** — treat the CSPM tool's own cross-account access with the same rigor as any other high-privilege identity (see [IAM notes](/docs/cloud-security/iam)): least privilege, monitored, rotated.
+
+## Design questions
+
+**"CSPM produces 3,000 open findings across the fleet. Where do you start?"**
+Answer outline: don't start by severity label; build or adopt a risk score combining severity, exploitability (internet-facing vs. not), and blast radius (production/sensitive-data resources vs. not), and work the top of that list first; in parallel, look for the handful of finding *types* that account for a large share of the 3,000 (a single misconfigured Terraform module reused everywhere often explains hundreds of findings at once) and fix the template, which closes many findings
+with one change and prevents recurrence, rather than closing each instance by hand.
+
+**"How would you decide which CSPM findings are safe to auto-remediate?"**
+Answer outline: start from findings that are unambiguous by-default misconfigurations with no plausible legitimate reason to exist (a storage bucket world-readable with no corresponding public-website use case, a security group open to 0.0.0.0/0 on a management port) and that have a clean, reversible fix; require the auto-remediation to run in a dry-run/notify mode for a burn-in period before it's allowed to act automatically; keep anything with plausible false-positive risk (a rule
+that might be intentional for a specific integration) on the human-ticket path, and revisit the auto-remediation list as false-positive data accumulates rather than deciding it once.
+
+## Sources
+
+- [Prowler: documentation](https://docs.prowler.com/)
+- [Prowler: CLI usage and output formats](https://docs.prowler.com/user-guide/cli/tutorials/reporting)
+- [Terraform AWS provider: `aws_s3_bucket_public_access_block`](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_bucket_public_access_block)
+- [CIS Benchmarks](https://www.cisecurity.org/cis-benchmarks)
+- [NIST SP 800-53: Continuous monitoring (CA-7)](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final)
+- [AWS: Security Hub (for comparison with a commercial/native CSPM)](https://docs.aws.amazon.com/securityhub/latest/userguide/what-is-securityhub.html)

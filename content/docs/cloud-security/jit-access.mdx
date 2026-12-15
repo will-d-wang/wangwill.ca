@@ -1,0 +1,76 @@
+---
+description: "Staff-level study notes on just-in-time access: request, approval, time-limited grant, expiry, audit, break-glass, and failure modes."
+lastReviewed: "2026-12-13"
+---
+
+# Just-in-time access
+
+## Mental model
+
+Standing access is a liability that sits idle most of the time and is fully available to an attacker the instant an identity is compromised. Just-in-time (JIT) access replaces "always has permission X" with "can request permission X, gets it for a bounded window, and loses it automatically" — it converts a static blast radius into one bounded by *time* as well as *scope*.
+
+## The lifecycle
+
+<JitAccessLifecycleDiagram />
+
+1. **Request** — a human (or, less commonly, an automated workflow) asks for a specific role/permission on a specific resource, with a justification and often a ticket/change reference.
+2. **Approval** — either a human approver (for higher-risk or ambiguous requests) or a policy engine (for requests that match a pre-approved, low-risk pattern — e.g., "read-only access to your own team's namespace" might auto-approve, while "write access to the billing project" requires a second approver).
+3. **Time-limited grant** — the approved role is materialized so it goes away without a second action from anyone. This needs two things that are easy to conflate: the **assignment itself** (does this identity have this permission set at all) must be time-bounded, and the **session** created under that assignment has its own, separate expiry. Azure PIM "eligible" role activations and GCP IAM Conditions with a time-bound expression bound the assignment directly. **AWS IAM Identity
+Center permission sets are different: they control session length (1–12 hours, default 1 hour), not whether the assignment exists** — the underlying permission-set assignment is standing until someone removes it. True JIT on AWS needs the assignment itself to be granted and later revoked, for example by an external workflow that adds and removes the user's permission-set assignment, with the session-duration setting only bounding how long any one sign-in lasts. Kubernetes has no
+first-class TTL'd `RoleBinding` either, so JIT for RBAC is usually implemented the same way: an external controller creates the binding and deletes it on a timer.
+4. **Active use, audited** — every action taken under the elevated grant is logged with enough context to tie it back to the specific grant (not just the identity), so a reviewer can later answer "what did this elevation actually get used for."
+5. **Automatic expiry and revocation** — the assignment is removed without requiring a second action from anyone. This stops *new* sign-ins and new sessions from being created under that grant, but it does not retroactively kill a session already in progress: temporary credentials already issued (for example, AWS STS credentials from a permission set, or a Kubernetes token) remain valid until their own, separately configured expiry. Treat grant expiry and session expiry as two
+different controls, and size the session duration short enough that this gap is acceptable.
+6. **Audit record** — the full lifecycle (who requested, who approved, what scope, when it expired, what was done) is retained and reviewable independent of whether anything went wrong.
+
+## Grant expiry versus session expiry
+
+<JitGrantExpiryDiagram />
+
+This is the detail most JIT designs get wrong: expiring the *grant* is necessary but not sufficient. If a permission set allows a 12-hour session and the grant is checked only at sign-in, a session created one minute before revocation can keep working for nearly 12 more hours. Keep the maximum session duration short — AWS IAM Identity Center defaults to 1 hour and caps at 12 — and treat "assignment removed" and "all related sessions are now dead" as two separate claims, only the first
+of which automatic grant expiry actually makes true.
+
+## Break-glass
+
+A parallel emergency path exists for when the normal approval step would itself block an incident response: **break-glass access** bypasses the approval step but is never silent about it — it forces a short TTL, generates heavier logging than a normal grant, fires a real-time alert to security/on-call the moment it's used, and triggers a **mandatory post-incident review** of exactly what was done with it. If break-glass access is used routinely rather than rarely, that is itself a
+signal that the normal JIT path is too slow or too restrictive for legitimate operational needs, and it needs to be fixed rather than worked around.
+
+## Design decisions and trade-offs
+
+- **Auto-approval for low-risk requests vs. human approval for everything.** Human approval for every request doesn't scale past a small team and pushes people toward requesting broader standing access "to avoid the friction." Auto-approving a well-scoped allowlist of low-risk request patterns, and reserving human approval for the long tail, scales much better but requires real investment in classifying what's actually low-risk.
+- **TTL length.** Too short, and legitimate work gets interrupted mid-task, pushing users to request the longest TTL available "just in case," which erodes the benefit. Too long, and it's not meaningfully different from standing access. A reasonable default is sized to the task (an hour or two for an investigation, matching a deploy window for a release), not a single fleet-wide constant.
+- **Native cloud/IdP mechanism vs. a custom broker.** Native mechanisms (Azure PIM, AWS Identity Center permission sets) integrate cleanly with that provider's audit trail but don't unify request/approval across multiple clouds and Kubernetes. A custom broker gives one consistent request/approval UX and audit trail across everything, at the cost of building and operating another system that itself needs to be highly available and tightly secured — it now holds the keys to elevate
+access everywhere.
+- **Where Kubernetes RBAC JIT differs from cloud IAM JIT**: cloud providers increasingly have first-class expiring-grant primitives; Kubernetes RBAC does not, so a JIT layer for RBAC is usually a controller that owns creating and deleting `RoleBinding`s on a schedule — which means that controller's own RBAC (can it create/delete bindings?) is now a high-value target and needs to be the most tightly scoped and reviewed object in the cluster.
+
+## Failure modes and blast radius
+
+- **The broker/approval system becomes a standing-access target itself.** If compromising the JIT broker lets an attacker grant themselves anything with just a self-approval, JIT has added a new privileged system rather than reducing blast radius — the broker's own access should be minimal, and its ability to self-approve should not exist.
+- **Expiry that depends on an external process that can fail silently** (a cron job, a queue consumer that's stopped without alerting) leaves a grant active indefinitely while every audit record says it should have expired — prefer mechanisms where expiry is enforced by the identity provider or cloud itself, not by a separate deletion job, wherever that's available.
+- **Approval fatigue** — if everything routes to the same small group of approvers, they rubber-stamp, and the approval step stops being a real control. Spread approval responsibility and auto-approve the genuinely low-risk tail so human approval is reserved for requests that deserve real scrutiny.
+- **Break-glass normalization** — if break-glass is easy and fast and the normal path is slow, people use break-glass for routine work, and the "always logged, always reviewed" property becomes a formality nobody acts on.
+
+## Operating and measuring at fleet scale
+
+- Track **percentage of privileged access granted through JIT vs. standing** as the headline metric, trending it down over time.
+- Track **median time from request to grant** (friction) alongside **median grant duration actually used vs. TTL requested** (over-provisioning signal) — if people consistently request the maximum TTL and use a fraction of it, the UX is pushing them to over-ask.
+- Track **break-glass usage rate** and review every single use, not a sample.
+- Alert on **any JIT grant that fails to auto-expire** as a P1 — this is the control failing, not a routine event.
+
+## Design questions
+
+**"Design a JIT access system for Kubernetes RBAC across a multi-cluster fleet, given that Kubernetes has no native TTL'd binding."**
+Answer outline: a small, tightly-scoped controller (its own RBAC audited above everything else in the cluster) watches a CRD representing an access request; on approval it creates the `RoleBinding` and schedules a deletion; it re-syncs on every reconcile so a crash doesn't leave the TTL unenforced, and it emits an event/metric on every create and delete so the audit trail doesn't depend on reading etcd history after the fact; the approval step itself lives outside the cluster so a
+cluster compromise can't self-approve.
+
+**"Why can increasing TTL length actually make a JIT system less secure, not just less convenient?"**
+Answer outline: a longer default TTL converges toward standing access in practice, because most requesters will ask for and receive the maximum available window regardless of actual task length, which both widens the attack window per grant and removes the signal value of "this grant is active" from the audit stream (everything looks active, most of the time).
+
+## Sources
+
+- [AWS IAM Identity Center: Permission sets](https://docs.aws.amazon.com/singlesignon/latest/userguide/permissionsetsconcept.html)
+- [AWS IAM Identity Center: Session duration for permission sets](https://docs.aws.amazon.com/singlesignon/latest/userguide/howtosessionduration.html)
+- [AWS: Temporary security credentials and their expiry](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_temp.html)
+- [Microsoft Entra: Privileged Identity Management (PIM) overview](https://learn.microsoft.com/en-us/entra/id-governance/privileged-identity-management/pim-configure)
+- [GCP IAM: Conditions overview](https://cloud.google.com/iam/docs/conditions-overview)
+- [NIST SP 800-53: AC-6 Least Privilege control family (context for time-bounded privilege)](https://csrc.nist.gov/pubs/sp/800/53/r5/upd1/final)
