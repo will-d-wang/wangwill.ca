@@ -355,6 +355,25 @@ export const TIMELINE_ENTRIES: TimelineEntry[] = [
     ],
   },
   {
+    type: "experience",
+    title: "Software Developer Co-op",
+    periods: [
+      {
+        organization: "Ericsson",
+        role: "Software Developer Co-op",
+        location: "Burnaby, B.C., Canada",
+        startTime: "2013-01",
+        endTime: "2013-08",
+        icons: ["C"],
+        details: [
+          "Joined the Forwarding Service team for the Smart Service Router (SSR).",
+          "Developed and maintained hardware simulation software to support SSR feature development.",
+          "Implemented and tested Layer 2 ACL functionality with automated and manual validation.",
+        ],
+      },
+    ],
+  },
+  {
     type: "education",
     title: "Bachelor of Applied Science (BASc) - Computer Science",
     periods: [
@@ -383,25 +402,6 @@ export const TIMELINE_ENTRIES: TimelineEntry[] = [
         details: [
           "Tutored CMPT 130 lab sessions and guided students in debugging and improving their C programs.",
           "Graded programming assignments and exams, providing clear and actionable feedback.",
-        ],
-      },
-    ],
-  },
-  {
-    type: "experience",
-    title: "Software Developer Co-op",
-    periods: [
-      {
-        organization: "Ericsson",
-        role: "Software Developer Co-op",
-        location: "Burnaby, B.C., Canada",
-        startTime: "2013-01",
-        endTime: "2013-08",
-        icons: ["C"],
-        details: [
-          "Joined the Forwarding Service team for the Smart Service Router (SSR).",
-          "Developed and maintained hardware simulation software to support SSR feature development.",
-          "Implemented and tested Layer 2 ACL functionality with automated and manual validation.",
         ],
       },
     ],
