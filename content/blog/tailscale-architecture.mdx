@@ -19,6 +19,8 @@ It is an independent reading, not official documentation. The coordination serve
 
 The main split is between the **control plane** and the **data plane**. The coordination service distributes public keys, policy, and relay locations. It does not carry user traffic. Nodes encrypt traffic end to end and send it to each other directly when they can.
 
+The diagrams on this page use the same colors: blue for control, teal for your traffic, and dashed teal for traffic that goes through a relay. This one leaves out the log service, where nodes upload client logs.
+
 That split has two useful effects:
 
 - **Load:** the central service handles changes in membership and policy, not bandwidth.
@@ -46,6 +48,8 @@ The same parts are assembled in other shapes:
 ## Components inside `tailscaled`
 
 <TailscaleComponentDiagram />
+
+The diagram leaves out three supporting parts: extensions such as SSH and Taildrop, which hook into `LocalBackend`; `netstack`, a TCP/IP stack in the process that can stand in for the OS network; and shared services for events, network changes, and health.
 
 ### LocalBackend is the state machine
 
