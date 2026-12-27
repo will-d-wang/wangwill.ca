@@ -1,0 +1,167 @@
+---
+title: "Tailscale Architecture: A C4 Survey"
+tags: ['Tailscale', 'Networking', 'WireGuard', 'Architecture']
+authors: [Dingan]
+description: "A source-level tour of Tailscale's open-source client and relays: C4 diagrams, the packet path, NAT traversal, trust boundaries, and design tradeoffs."
+date: "2026-12-27"
+readingTime: "11 min read"
+published: true
+---
+
+Tailscale builds a private network out of WireGuard tunnels between devices. WireGuard supplies the encryption. Most of the code in [tailscale/tailscale](https://github.com/tailscale/tailscale) deals with what WireGuard leaves open: which peers exist, how to reach them through NAT, and what each one may do.
+
+This survey follows the [C4 model](https://c4model.com/) from system context down to components, then traces a packet and a path upgrade. I read the source at commit [`b3c6c81`](https://github.com/tailscale/tailscale/tree/b3c6c81757947c70eb17104a2c5403dfbf3580a5) (version 1.107.0, December 2026), and the code links point to that commit.
+It is an independent reading, not official documentation. The coordination server is not in the repository, so I describe it only through the protocol the client speaks.
+
+## System context
+
+<TailscaleContextDiagram />
+
+The main split is between the **control plane** and the **data plane**. The coordination service distributes public keys, policy, and relay locations. It does not carry user traffic. Nodes encrypt traffic end to end and send it to each other directly when they can.
+
+That split has two useful effects:
+
+- **Load:** the central service handles changes in membership and policy, not bandwidth.
+- **Failure:** a running node keeps its current network map in memory, so losing the coordination service stops changes from arriving but does not by itself close existing tunnels.
+
+When no direct path works, packets go through **DERP** (Designated Encrypted Relay for Packets). DERP addresses clients by public key and forwards WireGuard ciphertext it cannot decrypt.
+
+## Containers
+
+<TailscaleContainerDiagram />
+
+`tailscaled` owns the node. The CLI and GUIs are clients of its **LocalAPI**, which is HTTP over a Unix socket, or a named pipe on Windows. The daemon identifies the calling OS user on that connection and uses the identity to authorize requests.
+
+The same parts are assembled in other shapes:
+
+| Program | What changes |
+| --- | --- |
+| `tailscaled` | Uses a TUN device, or userspace networking where TUN is unavailable |
+| [`tsnet`](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/tsnet/tsnet.go#L927) | Runs a whole node inside a Go program, with gVisor's TCP/IP stack and an in-memory LocalAPI |
+| `k8s-operator` | Reconciles Kubernetes resources into Tailscale proxies |
+| `derper` | Runs a DERP relay and a STUN server; it is not a node |
+
+[`tsd.System`](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/tsd/tsd.go#L51) makes this reuse possible. It is a typed container for the subsystems of one node, and both `tailscaled` and `tsnet` fill it in at startup.
+
+## Components inside `tailscaled`
+
+<TailscaleComponentDiagram />
+
+### LocalBackend is the state machine
+
+[`LocalBackend`](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/ipn/ipnlocal/local.go#L259) sits between the UIs, the control client, and the engine. It combines user preferences, the network map, and engine status into states such as `NeedsLogin`, `Starting`, and `Running`.
+It then derives three configurations (WireGuard, OS routes, and DNS) and passes them to the engine in one [`Reconfig`](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/wgengine/userspace.go#L828) call.
+
+`Reconfig` has careful failure behavior. If programming routes fails, it records the error and still attempts DNS, so one failure does not also break name resolution.
+
+### The control client streams state
+
+The client talks to the coordination server using HTTP/2 inside a [Noise IK](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/control/controlbase/handshake.go#L27) session. It keeps two activities separate:
+
+- [`mapRoutine`](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/control/controlclient/auto.go#L584) holds a long-lived, read-only stream of map responses.
+- [`updateRoutine`](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/control/controlclient/auto.go#L61) reports local changes, such as new endpoints, in separate requests.
+
+The first response carries the full peer list. Later ones carry changes. The client [applies those changes incrementally](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/control/controlclient/map.go#L277) where it can, and rebuilds the full map when it meets a change it cannot patch.
+
+The transport has recently changed too. The client now [prefers TLS 1.3 with post-quantum key exchange](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/control/controlhttp/client.go#L6) around Noise, because Noise here uses classical X25519 and recorded sessions could be decrypted later. Plain HTTP carrying Noise is now a fallback.
+
+### The engine creates peers on demand
+
+The engine does not load every peer into WireGuard. `wireguard-go` asks for a peer's configuration when it first needs that peer, through a lookup backed by live state.
+Behind the lookup, [`routemanager`](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/net/routemanager/routemanager.go) publishes immutable prefix tables that the data plane reads without locks. This matters in a large network, where a device usually talks to a small share of its peers.
+
+## Follow one packet
+
+<TailscalePacketPathDiagram />
+
+[`tstun.Wrapper`](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/net/tstun/wrap.go#L1158) sits between the OS and WireGuard, and every packet passes through it. Local services, including MagicDNS at `100.100.100.100`, are intercepted there and never reach a peer.
+
+**Access policy is enforced by the receiver.** After basic sanity checks, the [outbound filter](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/wgengine/filter/filter.go#L625) accepts the packet and records UDP flows so that replies are recognized.
+The [inbound filter](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/wgengine/filter/filter.go#L502) applies the policy and drops anything that does not match. A compromised sender can therefore skip its own checks without gaining access.
+
+The inbound filter trades some strictness for speed. For TCP it checks the opening SYN and accepts later packets without a flow lookup, on the reasoning that a connection cannot start without a SYN. UDP has no such marker, so it needs a flow table.
+
+On the network side, [`magicsock`](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/wgengine/magicsock/magicsock.go#L1984) shares UDP sockets among three protocols: STUN, disco (path discovery), and WireGuard. It inspects each packet and routes it to the right handler. Sharing the socket is what makes NAT traversal work, since the NAT mapping found by STUN is the one WireGuard then uses.
+
+## Upgrade from relay to direct
+
+<TailscalePathUpgradeDiagram />
+
+A connection does not wait for NAT traversal to finish. If there is no trusted direct address, [`addrForSendLocked`](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/wgengine/magicsock/endpoint.go#L636) returns the peer's DERP address, plus any untrusted UDP address worth trying. The user gets a working connection first and a faster one shortly after.
+
+The `CallMeMaybe` message covers the common case where both sides are behind NAT. Node A's pings open its own NAT. The message then travels over DERP and tells node B to ping back while that mapping is open.
+
+### How a path is chosen
+
+[`betterAddr`](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/wgengine/magicsock/endpoint.go#L2110) compares candidate UDP paths:
+
+1. A direct path always beats a peer relay path.
+2. Otherwise lower latency wins, with bonuses for loopback, link-local, private, and IPv6 addresses.
+3. An improvement of about 1% or less is ignored, which prevents flapping between similar paths.
+
+A chosen path must keep proving itself. Active paths are pinged every 3 seconds and [trusted for 6.5 seconds](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/wgengine/magicsock/magicsock.go#L4402) after a reply, or about two missed heartbeats. After that, traffic goes to DERP as well as the old path until a path is confirmed.
+
+### Two kinds of relay
+
+| | DERP | Peer relay |
+| --- | --- | --- |
+| Runs on | Dedicated `derper` servers | A node in your own tailnet |
+| Transport | DERP frames over TLS | WireGuard in Geneve over UDP |
+| Addressed by | Node public key | Geneve network identifier (VNI) |
+| Used for | Bootstrapping, signaling, last resort | Better throughput when direct fails |
+| Access | Optional client verification | Requires a policy grant |
+
+[Peer relays](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/net/udprelay/server.go#L65) still depend on DERP. Nodes request a relay session through DERP, then each completes a challenge handshake with the relay over UDP before it forwards data.
+
+The DERP server is built to shed load. Each client has a short send queue, 32 packets by default. When it fills, the server [drops the oldest packet](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/derp/derpserver/derpserver.go#L1773) to favor fresh ones. Disco messages have their own queue, so bulk traffic does not crowd out the messages that would move that traffic off the relay.
+
+## Trust boundaries
+
+Different keys do different jobs, which limits what each compromise exposes:
+
+| Key | Purpose | Lifetime |
+| --- | --- | --- |
+| Machine key | Identifies the device to the coordination server | Persisted per installation |
+| Node key | WireGuard identity and DERP address | Persisted, expires, and rotates |
+| Disco key | Authenticates path discovery messages | Generated at each start |
+| Tailnet Lock key | Signs node keys and trust changes | Persisted on the node |
+
+The sensitive point is the coordination server. It distributes public keys, so a compromised one could introduce a peer of its own. **Tailnet Lock** is the optional defense. Trusted nodes sign node keys, and each client [checks those signatures locally](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/ipn/ipnlocal/tailnet-lock.go#L189) and drops peers that fail. The check covers incremental updates as well as full maps.
+
+The set of trusted signing keys is itself a hash-linked chain of signed updates. If the chain forks, every node [resolves it by the same rules](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/tka/tka.go#L134): greater signing weight wins, then key removal, then the lowest hash. Nodes reach the same answer without a consensus protocol.
+
+Tailnet Lock limits who can join. It does not cover everything the coordination server sends: packet filter rules still come from that server.
+
+## What happens when something fails
+
+| Failure | Behavior in the client |
+| --- | --- |
+| Coordination server unreachable | The current map stays in use and the client retries with backoff. Policy changes and new peers wait. |
+| Restart while it is unreachable | A node can start from a [map cached on disk](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/ipn/ipnlocal/netmapcache/netmapcache.go) if the tailnet enables caching. |
+| Direct path breaks | Trust expires within seconds, traffic returns to DERP, and discovery restarts. |
+| Node key expires | The state machine moves to `NeedsLogin`. |
+| State store cannot be opened | The daemon starts with an in-memory store and reports a health problem, so the user can see the error. |
+
+## Tradeoffs I would discuss in a design review
+
+**A large coordinator.** `ipn/ipnlocal` holds about 22,000 lines of non-test Go, and much of `LocalBackend` is guarded by one mutex. That makes state transitions easier to reason about, but it concentrates change and lock contention.
+The code shows the way out: many fields carry a TODO to move into the per-profile `nodeBackend`, and the [feature guide](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/feature/README.md) asks that new functionality live in its own `feature/` package.
+
+**Incremental updates that are not finished.** WireGuard peers now update one at a time. Adding or removing a peer still triggers a wider reconfiguration, because OS routes and the MagicDNS host table are derived from the full peer set.
+A [comment in the source](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/ipn/ipnlocal/local.go#L2677) names this as the remaining work. In a tailnet where nodes come and go often, it is the first place I would profile.
+
+**One codebase, many targets.** The client runs on servers, phones, and small embedded devices. More than 80 feature tags let a build leave out code it does not need. The cost is a large set of build combinations to test.
+
+**An event bus alongside direct calls.** Components increasingly publish typed events instead of calling each other, which loosens coupling. The [bus guarantees order](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/util/eventbus/doc.go) within a subscriber but not across subscribers, so a component cannot assume that others have seen the same event.
+
+**Simulated networks for testing.** NAT behavior is hard to cover with unit tests. The repository includes [`vnet`](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/tstest/natlab/vnet/vnet.go), a virtual internet with different NAT types. Test VMs running the real client plug into it.
+
+## Where to start reading
+
+1. [`tsd/tsd.go`](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/tsd/tsd.go) lists the subsystems of a node.
+2. [`cmd/tailscaled/tailscaled.go`](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/cmd/tailscaled/tailscaled.go) shows how they are wired together.
+3. [`tailcfg/tailcfg.go`](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/tailcfg/tailcfg.go) defines the control protocol. `MapRequest` and `MapResponse` explain most of the system.
+4. [`wgengine/magicsock/endpoint.go`](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/wgengine/magicsock/endpoint.go) contains path selection.
+5. [`net/tstun/wrap.go`](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/net/tstun/wrap.go) contains the packet path.
+
+The pattern I would take from this design is to give the user a working path first and improve it in the background. DERP makes the first connection dependable, so direct paths can be treated as an optimization that is allowed to fail.

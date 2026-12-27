@@ -58,6 +58,13 @@ import {
   JitGrantExpiryDiagram,
   SecretSyncRotationDiagram,
 } from "./components/diagrams/CloudSecurityDiagrams";
+import {
+  TailscaleComponentDiagram,
+  TailscaleContainerDiagram,
+  TailscaleContextDiagram,
+  TailscalePacketPathDiagram,
+  TailscalePathUpgradeDiagram,
+} from "./components/diagrams/TailscaleArchitectureDiagrams";
 
 // Get the default MDX components
 const themeComponents = getThemeComponents();
@@ -124,5 +131,10 @@ export function useMDXComponents() {
     WorkloadIdentityTokenExchangeDiagram,
     JitGrantExpiryDiagram,
     SecretSyncRotationDiagram,
+    TailscaleComponentDiagram,
+    TailscaleContainerDiagram,
+    TailscaleContextDiagram,
+    TailscalePacketPathDiagram,
+    TailscalePathUpgradeDiagram,
   };
 }
