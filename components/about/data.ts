@@ -19,7 +19,7 @@ export const SOCIAL_LINKS: SocialLink[] = [
 ];
 
 export const CURRENT_STATUS: string[] = [
-  "🎵️🎶️ I'm currently focused on vibe coding with Claude, and exploring AI, backend systems, microservices, system design, DevOps, SRE, and platform engineering.",
+  "🎵️🎶️ I'm currently focused on platform engineering, developer tooling, and reliability.",
   "🍻️🥂️ I'm looking to collaborate on more interesting open-source projects.",
   "🌱🌳️ I'm studying history, psychology, philosophy, management, and related subjects.",
   "☯️❤️ Fun fact: Life is a precious journey that happens only once in the universe, so enjoy it every day.",
@@ -403,20 +403,6 @@ export const TIMELINE_ENTRIES: TimelineEntry[] = [
           "Developed and maintained hardware simulation software to support SSR feature development.",
           "Implemented and tested Layer 2 ACL functionality with automated and manual validation.",
         ],
-      },
-    ],
-  },
-  {
-    type: "education",
-    title: "Bachelor's Degree - Electrical Engineering and Its Automation",
-    periods: [
-      {
-        organization: "Shandong University",
-        role: "Bachelor's degree",
-        location: "Jinan, China",
-        startTime: "2007-09",
-        endTime: "2011-06",
-        icons: [],
       },
     ],
   },

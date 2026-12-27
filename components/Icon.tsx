@@ -483,11 +483,6 @@ export const ICON_DATA: Record<IconType, Record<string, IconDefinition>> = {
       href: "https://www.sfu.ca",
       filename: "SFU.svg",
     },
-    "Shandong University": {
-      type: IconType.School,
-      href: "https://www.sdu.edu.cn",
-      filename: "generic.svg",
-    },
   },
 };
 
