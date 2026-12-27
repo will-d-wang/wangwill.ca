@@ -6,6 +6,7 @@ description: "A source-level tour of Tailscale's open-source client and relays: 
 date: "2026-12-27"
 readingTime: "11 min read"
 published: true
+asIndexPage: true
 ---
 
 Tailscale builds a private network out of WireGuard tunnels between devices. WireGuard supplies the encryption. Most of the code in [tailscale/tailscale](https://github.com/tailscale/tailscale) deals with what WireGuard leaves open: which peers exist, how to reach them through NAT, and what each one may do.
@@ -27,6 +28,23 @@ That split has two useful effects:
 - **Failure:** a running node keeps its current network map in memory, so losing the coordination service stops changes from arriving but does not by itself close existing tunnels.
 
 When no direct path works, packets go through **DERP** (Designated Encrypted Relay for Packets). DERP addresses clients by public key and forwards WireGuard ciphertext it cannot decrypt.
+
+## How this compares to SDN
+
+The split is the same idea as in software-defined networking (SDN): decisions are made centrally and carried out where the packets are. SDN covers many designs, so this table uses [OpenFlow](https://opennetworking.org/wp-content/uploads/2014/10/openflow-switch-v1.5.1.pdf), the best-known controller-to-switch protocol, as the reference point.
+
+| | OpenFlow network | Tailscale |
+| --- | --- | --- |
+| **Control plane** | Controller | Coordination service |
+| **Data plane** | Switches | `tailscaled` on each device |
+| **What is sent down** | Flow entries: match a packet, apply actions | A [network map](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/tailcfg/tailcfg.go#L2048): peers and keys, packet filters, relay locations |
+| **Traffic with no matching rule** | Dropped, passed to another table, or sent to the controller, as configured | Decided on the node; no packet is sent to the coordination service |
+| **Who picks the path** | Usually the controller, through flow entries | Each node, for each peer |
+| **Controller unreachable** | The switch keeps its flow entries (fail secure) or acts as an ordinary switch (fail standalone) | A running node keeps using its current map |
+
+**The main difference is who picks the path.** Tailscale centralizes policy but leaves [path selection](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/wgengine/magicsock/endpoint.go#L636) to the nodes. Whether a direct path works depends on the NATs and firewalls between two devices at that moment, and only those devices can test it.
+
+The comparison stops at the underlying network. An OpenFlow controller programs the switches that forward packets. Tailscale is an encrypted overlay: it does not control the routers underneath, and only chooses among the paths they offer. In that respect it is closer to an SD-WAN or another overlay network.
 
 ## Containers
 
@@ -142,11 +160,11 @@ Tailnet Lock limits who can join. It does not cover everything the coordination 
 | --- | --- |
 | Coordination server unreachable | The current map stays in use and the client retries with backoff. Policy changes and new peers wait. |
 | Restart while it is unreachable | A node can start from a [map cached on disk](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/ipn/ipnlocal/netmapcache/netmapcache.go) if the tailnet enables caching. |
-| Direct path breaks | Trust expires within seconds and traffic returns to DERP. Discovery usually restores a direct path, but at this commit a pair [can stay on DERP](/blog/tailscale-relay-case-study) after one side's public IP changes. |
+| Direct path breaks | Trust expires within seconds and traffic returns to DERP. Discovery usually restores a direct path, but at this commit a pair [can stay on DERP](/blog/tailscale-architecture/relay-case-study) after one side's public IP changes. |
 | Node key expires | The state machine moves to `NeedsLogin`. |
 | State store cannot be opened | The daemon starts with an in-memory store and reports a health problem, so the user can see the error. |
 
-I tested several of these failures in a simulated network. The results, and a bug I reproduced along the way, are in [When Tailscale Gets Stuck on a Relay](/blog/tailscale-relay-case-study).
+I tested several of these failures in a simulated network. The results, and a bug I reproduced along the way, are in [When Tailscale Gets Stuck on a Relay](/blog/tailscale-architecture/relay-case-study).
 
 ## Tradeoffs I would discuss in a design review
 
