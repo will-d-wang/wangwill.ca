@@ -433,6 +433,12 @@ export const ICON_DATA: Record<IconType, Record<string, IconDefinition>> = {
       href: "https://claude.com/claude-code",
       filename: "ClaudeCode.svg",
     },
+    Orca: {
+      type: IconType.Tech,
+      techType: TechType.Tools,
+      href: "https://orca.dev",
+      filename: "Orca.png",
+    },
     Lark: {
       type: IconType.Tech,
       techType: TechType.Tools,

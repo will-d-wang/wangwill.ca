@@ -6,6 +6,7 @@ import { CURRENT_STATUS } from "@/components/about/data";
 
 const CURRENT_PRIORITY = [
   "Claude Code",
+  "Orca",
   "GCP",
   "TypeScript",
   "Golang",
