@@ -1,0 +1,96 @@
+---
+title: "When Tailscale Gets Stuck on a Relay: A Case Study"
+tags: ['Tailscale', 'Networking', 'Debugging', 'Reliability']
+authors: [Dingan]
+description: "Reproducing an open Tailscale NAT traversal bug in a simulated network, tracing its cause in the source, and testing the proposed fix."
+date: "2026-12-27"
+readingTime: "6 min read"
+published: true
+---
+
+Two Tailscale nodes have a fast, direct connection. One side's public IP address changes, as it does when an internet provider reconnects a line. The connection falls back to a relay, which is expected. Then it stays there, which is not.
+
+This is [tailscale/tailscale#21947](https://github.com/tailscale/tailscale/issues/21947), reported by another user who saw it last seven hours. The connection still works, but its traffic takes a detour through a relay server.
+
+I reproduced it in a simulated network. The current code returned to a direct path within 60 seconds in **1 of 10 runs**. With the [proposed fix](https://github.com/tailscale/tailscale/pull/23328), it did so in **7 of 7**.
+
+## What should happen
+
+My [architecture survey](/blog/tailscale-architecture#upgrade-from-relay-to-direct) covers this in more depth. In short:
+
+- A direct path is trusted for 6.5 seconds after its last confirmed ping. After that, traffic also goes through a relay, called **DERP**.
+- Both nodes then look for a new path by sending small **disco pings** to each other's known addresses.
+- A node also sends a **CallMeMaybe** message through DERP. It means "here are my addresses, ping me now".
+
+When b's address changes, a needs b's new address. If the coordination server does not deliver it, a CallMeMaybe from b is the way to learn it.
+
+## The lab
+
+<TailscaleLabTopologyDiagram />
+
+Everything runs in one container with no outside network. Tailscale is built from source at commit [`b3c6c81`](https://github.com/tailscale/tailscale/tree/b3c6c81757947c70eb17104a2c5403dfbf3580a5). [Headscale](https://github.com/juanfont/headscale), an open-source coordination server, stands in for Tailscale's own.
+
+Before testing the bug, I checked that the lab behaves the way the source says it should:
+
+| Test | Result |
+| --- | --- |
+| Block UDP mid-connection | Fell back to DERP after 6.51 s; the constant in the code is 6.5 s |
+| Stop the coordination server | 97 of 97 pings still got through |
+| Restart a node while that server is down | No connectivity until the server returned (map caching was off) |
+| Deny a port in the access policy | Only the receiving node counted the drop |
+| Randomize ports on both NATs | Stayed on DERP until I enabled a peer relay |
+
+## Reproduce the bug
+
+1. Wait until a and b have a direct path.
+2. Stop the coordination server, so a CallMeMaybe is the only way for a to learn a new address.
+3. Send steady traffic from a to b.
+4. Change the public IP of b's NAT and clear its connection table.
+5. Wait up to 60 seconds for a direct path.
+
+Stopping the server isolates the failure. In the original report the server was running, but the nodes still held the old address.
+
+| Build | Direct again within 60 s | CallMeMaybe sent by a | CallMeMaybe sent by b |
+| --- | --- | --- | --- |
+| Current code, 9 failed runs | No | 24 each | 1 each |
+| Current code, 1 good run | Yes, 4.5 s | 2 | 2 |
+| With the proposed fix, 7 runs | Yes, about 7.5 s each | 2 each | 2 each |
+
+The counters point to the cause. In every failed run, a kept calling and b almost never called back.
+
+## Why it gets stuck
+
+<TailscaleStarvationDiagram />
+
+Two reasonable rules combine badly:
+
+- **When a CallMeMaybe arrives, ping back immediately.** [`handleCallMeMaybe`](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/wgengine/magicsock/endpoint.go) resets its ping timers and sends pings, without sending a CallMeMaybe of its own.
+- **Do not ping the same address twice within 5 seconds.** `sendDiscoPingsLocked` skips recently pinged addresses, and it sends a CallMeMaybe only if it pinged something.
+
+Each message from a makes b ping, which uses up b's turn. When b's own discovery runs, every address was pinged moments ago, so it sends nothing. Node b's pings do leave from its new address, but a's NAT drops them because a has never sent anything there.
+
+The original report worked out this mechanism, and my counters agree with it.
+
+## What the fix changes
+
+The proposed change gives CallMeMaybe its own 5-second limit, separate from the ping timers. An incoming message can still trigger pings, but it can no longer use up the node's chance to send its own.
+
+As of December 27, 2026, the fix is open and not merged. I tested only its change to `endpoint.go`, and only in this scenario. It also covers a case where an idle node's NAT mapping changes, which I did not test.
+
+## What I got wrong
+
+An earlier experiment seemed to show a different bug. After I restarted a node and brought the coordination server back, the nodes had not reconnected a minute later.
+
+The client log showed the other node retrying port 443 and being refused. My lab served plain HTTP on port 8080 only. After a recent connection, the client [insists on HTTPS](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/control/controlhttp/client.go#L246), a deliberate workaround for networks that interfere with port 80. Once the lab used HTTPS, recovery took 3 to 9 seconds in three runs.
+
+The fault was in my test setup. Without the log, I might have reported a bug that did not exist.
+
+## Limits
+
+- The lab has almost no latency, so its timings reflect protocol timers, not real-world speed.
+- It uses one NAT type for this test, on Linux only.
+- Stopping the coordination server makes the failure easier to trigger, so 9 in 10 is not an estimate of how often users see it.
+
+## Try it
+
+The [lab, scripts, and raw results](https://github.com/will-d-wang/tailscale-lab) are public, and I [posted the reproduction](https://github.com/tailscale/tailscale/issues/21947#issuecomment-8127666231) on the issue. Credit for the original diagnosis goes to the reporter, [ethaniel](https://github.com/ethaniel), and for the fix to [hvboq](https://github.com/hvboq).

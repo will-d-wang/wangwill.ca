@@ -375,3 +375,66 @@ export function TailscalePathUpgradeDiagram() {
     </Diagram>
   );
 }
+
+export function TailscaleLabTopologyDiagram() {
+  const id = "ts-lab";
+  return (
+    <Diagram
+      id={id}
+      eyebrow="Lab: one container, no outside network"
+      summary="Each box is a Linux network namespace. The NAT routers let replies in but block unsolicited traffic."
+      description="Node a sits behind NAT A and node b sits behind NAT B. Both NATs connect to a simulated internet, which also hosts the coordination server, two DERP regions, and a node with a public address that can act as a peer relay."
+      height={325}
+    >
+      <Box x={40} y={30} w={200} title="Coordination" kind="Headscale" lines={["Stopped in the bug test"]} tone="external" />
+      <Box x={265} y={30} w={200} title="DERP region 1" kind="derper" lines={["Relay and STUN"]} tone="relay" />
+      <Box x={490} y={30} w={200} title="DERP region 2" kind="derper" lines={["Relay and STUN"]} tone="relay" />
+      <Box x={715} y={30} w={200} title="Public node" kind="tailscaled" lines={["Optional peer relay"]} tone="relay" />
+      <path d="M100 165H860" fill="none" stroke={colors.slate} strokeWidth="3" />
+      <Label x={480} y={188} lines={["Simulated internet, 203.0.113.0/24"]} />
+      {[140, 365, 590, 815].map((x) => (
+        <path key={x} d={`M${x} 114V165`} fill="none" stroke={colors.line} strokeWidth="1.75" />
+      ))}
+      <Box x={40} y={220} w={150} title="Node a" kind="tailscaled" lines={["Sends traffic"]} tone="core" />
+      <Box x={250} y={220} w={180} title="NAT A" kind="iptables" lines={["Stable address"]} tone="external" />
+      <Box x={530} y={220} w={180} title="NAT B" kind="iptables" lines={["Its public IP changes"]} tone="external" />
+      <Box x={770} y={220} w={150} title="Node b" kind="tailscaled" lines={["Replies"]} tone="core" />
+      <path d="M190 262H250M710 262H770M340 220V165M620 220V165" fill="none" stroke={colors.line} strokeWidth="1.75" />
+    </Diagram>
+  );
+}
+
+export function TailscaleStarvationDiagram() {
+  const id = "ts-starve";
+  const a = 130;
+  const derp = 480;
+  const b = 830;
+  return (
+    <Diagram
+      id={id}
+      eyebrow="The loop, after b's public IP changes"
+      summary="Node a's messages keep resetting b's ping timers, so b never sends the one message a needs."
+      description="Sequence between node a, DERP, and node b. First, a pings b's old address and the ping is lost. Second, a sends CallMeMaybe through DERP to b. Third, b resets its ping timers and pings a from its new address, but a's NAT drops the ping because a has not sent anything to that address. Fourth, b's own discovery finds that it pinged moments ago, so it skips sending its own CallMeMaybe. The loop repeats, and a never learns b's new address."
+      height={440}
+    >
+      {[a, derp, b].map((x) => (
+        <line key={x} x1={x} y1={104} x2={x} y2={380} stroke={colors.slate} strokeWidth="1.25" strokeDasharray="4 5" />
+      ))}
+      <Box x={a - 100} y={20} w={200} title="Node a" kind="Knows b's old address" tone="core" />
+      <Box x={derp - 100} y={20} w={200} title="DERP" kind="Still carries traffic" tone="relay" />
+      <Box x={b - 100} y={20} w={200} title="Node b" kind="Has a new public IP" tone="core" />
+      <Label x={a + 14} y={142} lines={["1. Disco ping to b's old address"]} anchor="start" />
+      <Edge id={id} d={`M${a} 150H650`} dashed />
+      <Label x={660} y={154} lines={["lost"]} anchor="start" />
+      <Label x={a + 14} y={207} lines={["2. CallMeMaybe with a's endpoints"]} anchor="start" />
+      <Edge id={id} d={`M${a} 215H${derp}`} />
+      <Edge id={id} d={`M${derp} 215H${b}`} />
+      <Label x={b - 14} y={272} lines={["3. Resets its ping timers, pings a"]} anchor="end" />
+      <Edge id={id} d={`M${b} 280H300`} dashed />
+      <Label x={290} y={284} lines={["dropped by a's NAT"]} anchor="end" />
+      <rect x={500} y={312} width={316} height={50} rx="10" fill={colors.amberLight} stroke={colors.amber} strokeWidth="1.5" />
+      <Label x={658} y={333} lines={["4. Own discovery: pinged under 5 s ago,", "so no CallMeMaybe is sent"]} />
+      <Label x={480} y={400} lines={["Repeats each time a sends another CallMeMaybe"]} />
+    </Diagram>
+  );
+}

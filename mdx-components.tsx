@@ -62,8 +62,10 @@ import {
   TailscaleComponentDiagram,
   TailscaleContainerDiagram,
   TailscaleContextDiagram,
+  TailscaleLabTopologyDiagram,
   TailscalePacketPathDiagram,
   TailscalePathUpgradeDiagram,
+  TailscaleStarvationDiagram,
 } from "./components/diagrams/TailscaleArchitectureDiagrams";
 
 // Get the default MDX components
@@ -134,7 +136,9 @@ export function useMDXComponents() {
     TailscaleComponentDiagram,
     TailscaleContainerDiagram,
     TailscaleContextDiagram,
+    TailscaleLabTopologyDiagram,
     TailscalePacketPathDiagram,
     TailscalePathUpgradeDiagram,
+    TailscaleStarvationDiagram,
   };
 }

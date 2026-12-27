@@ -138,9 +138,11 @@ Tailnet Lock limits who can join. It does not cover everything the coordination 
 | --- | --- |
 | Coordination server unreachable | The current map stays in use and the client retries with backoff. Policy changes and new peers wait. |
 | Restart while it is unreachable | A node can start from a [map cached on disk](https://github.com/tailscale/tailscale/blob/b3c6c81757947c70eb17104a2c5403dfbf3580a5/ipn/ipnlocal/netmapcache/netmapcache.go) if the tailnet enables caching. |
-| Direct path breaks | Trust expires within seconds, traffic returns to DERP, and discovery restarts. |
+| Direct path breaks | Trust expires within seconds and traffic returns to DERP. Discovery usually restores a direct path, but at this commit a pair [can stay on DERP](/blog/tailscale-relay-case-study) after one side's public IP changes. |
 | Node key expires | The state machine moves to `NeedsLogin`. |
 | State store cannot be opened | The daemon starts with an in-memory store and reports a health problem, so the user can see the error. |
+
+I tested several of these failures in a simulated network. The results, and a bug I reproduced along the way, are in [When Tailscale Gets Stuck on a Relay](/blog/tailscale-relay-case-study).
 
 ## Tradeoffs I would discuss in a design review
 
