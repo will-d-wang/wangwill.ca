@@ -124,6 +124,8 @@ export const TIMELINE_ENTRIES: TimelineEntry[] = [
           "Integrated Semgrep SAST scanning into CI and authored OPA/Rego policies to enforce Kubernetes and Terraform guardrails as code.",
           "Built a remediation agent that automatically fixes compliance issues and CVE vulnerabilities.",
           "Delivered SOC 2 compliance projects to strengthen security controls and audit readiness.",
+          "Removed cross-project service accounts on GCP and applied least-privilege access to support SOC 2 and GDPR requirements.",
+          "Updated cookie management to block tracking until visitors give consent, supporting GDPR compliance.",
           "Developed platform features, tooling and backend services in TypeScript, Node.js and Express, using AI-assisted development.",
           "Integrated Lark with the IDP through webhooks to connect developer workflows.",
         ],
