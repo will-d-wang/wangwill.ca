@@ -35,8 +35,7 @@ export default function OpengraphImage() {
             lineHeight: 1.4,
           }}
         >
-          Member of Technical Staff at OpusClip — CI/CD, cloud infrastructure,
-          and AI-assisted developer workflows on GCP &amp; Kubernetes.
+          Building reliable CI/CD, cloud infrastructure, and AI-assisted developer workflows on GCP &amp; Kubernetes.
         </div>
       </div>
     ),

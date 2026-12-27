@@ -61,12 +61,7 @@ const personJsonLd = {
   alternateName: "Dingan Wang",
   url: SITE_URL,
   image: `${SITE_URL}${OG_IMAGE}`,
-  jobTitle: "Member of Technical Staff — DevOps / Platform Engineer",
-  worksFor: {
-    "@type": "Organization",
-    name: "OpusClip",
-    url: "https://www.opus.pro",
-  },
+  jobTitle: "DevOps / Platform Engineer",
   sameAs: [
     "https://github.com/Will-D-Wang",
     "https://linkedin.com/in/will-d-wang",

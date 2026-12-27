@@ -57,10 +57,14 @@ function TimelinePeriodCard({
           </div>
         </div>
       </div>
-      <div className="home-period-label">
-        <strong>Core Stack</strong>
-      </div>
-      <TechRow icons={icons} />
+      {icons.length ? (
+        <>
+          <div className="home-period-label">
+            <strong>Core Stack</strong>
+          </div>
+          <TechRow icons={icons} />
+        </>
+      ) : null}
       {entryType === "experience" && details?.length ? (
         <>
           <div className="home-period-label">

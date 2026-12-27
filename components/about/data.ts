@@ -58,7 +58,7 @@ export const PROJECTS: Project[] = [
     endTime: "2021-01",
     icons: ["Python", "Pytest", "Linux"],
     highlights: [
-      "Maintained LeTP, which builds and loads Legato apps onto real targets, drives them over CLI/AT ports, verifies output against expectations, and power-cycles devices for hands-off regression runs.",
+      "Helped maintain LeTP, which builds and loads Legato apps onto real targets, drives them over CLI/AT ports, verifies output against expectations, and power-cycles devices for hands-off regression runs.",
       "Powers the Legato team's CI/CD and lets customers validate Legato functionality in their own environments.",
       "Built on pytest with reusable fixtures and Pexpect-driven CLI validation, extensible via pytest plugins.",
     ],
@@ -103,7 +103,7 @@ export const TIMELINE_ENTRIES: TimelineEntry[] = [
         role: "Member of Technical Staff",
         location: "Burnaby, B.C., Canada · On-site",
         startTime: "2026-04",
-        endTime: "present",
+        endTime: "2026-12",
         icons: [
           "Claude Code",
           "GCP",
@@ -116,14 +116,16 @@ export const TIMELINE_ENTRIES: TimelineEntry[] = [
           "Lark",
         ],
         details: [
-          "Worked as a Senior DevOps Engineer on the Platform Engineering team.",
-          "Integrated Lark with the Internal Development Platform (IDP) through webhooks to connect developer workflows.",
-          "Used AI-assisted development to implement platform features.",
+          "Developed the Internal Development Platform (IDP) CLI in Go, giving engineers a single tool to interact with platform workflows.",
           "Cut build time by 70%, shortening developer feedback cycles and accelerating software delivery.",
           "Reduced the CI/CD pipeline failure rate to below 4%, improving delivery reliability for engineering teams.",
           "Built and maintained cloud infrastructure and developer workflows on GCP and Kubernetes, supporting backend delivery and production operations.",
+          "Built and managed Kubernetes operators and controllers, operating clusters across multiple product lines.",
+          "Integrated Semgrep SAST scanning into CI and authored OPA/Rego policies to enforce Kubernetes and Terraform guardrails as code.",
+          "Built a remediation agent that automatically fixes compliance issues and CVE vulnerabilities.",
           "Delivered SOC 2 compliance projects to strengthen security controls and audit readiness.",
-          "Contributed to security incident response by diagnosing and correcting network configuration issues.",
+          "Developed platform features, tooling and backend services in TypeScript, Node.js and Express, using AI-assisted development.",
+          "Integrated Lark with the IDP through webhooks to connect developer workflows.",
         ],
       },
     ],
@@ -281,7 +283,7 @@ export const TIMELINE_ENTRIES: TimelineEntry[] = [
         ],
         details: [
           "Worked on the Legato Delivery team within the IoT Business Unit.",
-          "Maintained the Legato Testing Project, a pytest-based framework with Pexpect-driven CLI validation.",
+          "Helped maintain the Legato Testing Project, a pytest-based framework with Pexpect-driven CLI validation.",
           "Developed and maintained Jenkins pipeline Groovy scripts and Docker images to automate CI/CD workflows.",
           "Introduced test-driven development practices for Jenkins pipeline Groovy scripts to improve reliability and reduce regressions.",
           "Automated performance testing and published results to Kibana dashboards.",
@@ -332,8 +334,6 @@ export const TIMELINE_ENTRIES: TimelineEntry[] = [
         icons: ["C", "Python", "Linux", "Git", "Bash", "CMake"],
         details: [
           "Worked as a contractor supporting Ericsson projects following the acquisition.",
-          "Developed and maintained hardware simulation software to support SSR feature development.",
-          "Implemented and tested Layer 2 ACL functionality using both automated and manual test cases.",
         ],
       },
       {
@@ -362,8 +362,8 @@ export const TIMELINE_ENTRIES: TimelineEntry[] = [
         organization: "Simon Fraser University",
         role: "BASc - Computer Science (Concentration on operating systems and networking)",
         location: "Burnaby, B.C., Canada",
-        startTime: "2011-01",
-        endTime: "2014-12",
+        startTime: "2011-09",
+        endTime: "2014-05",
         icons: ["C", "C++", "Java", "Python", "JavaScript", "Linux", "MySQL"],
         tech_stacks: [
           "CMPT-225 - Data Structure/Programming",
@@ -384,6 +384,39 @@ export const TIMELINE_ENTRIES: TimelineEntry[] = [
           "Tutored CMPT 130 lab sessions and guided students in debugging and improving their C programs.",
           "Graded programming assignments and exams, providing clear and actionable feedback.",
         ],
+      },
+    ],
+  },
+  {
+    type: "experience",
+    title: "Software Developer Co-op",
+    periods: [
+      {
+        organization: "Ericsson",
+        role: "Software Developer Co-op",
+        location: "Burnaby, B.C., Canada",
+        startTime: "2013-01",
+        endTime: "2013-08",
+        icons: ["C"],
+        details: [
+          "Joined the Forwarding Service team for the Smart Service Router (SSR).",
+          "Developed and maintained hardware simulation software to support SSR feature development.",
+          "Implemented and tested Layer 2 ACL functionality with automated and manual validation.",
+        ],
+      },
+    ],
+  },
+  {
+    type: "education",
+    title: "Bachelor's Degree - Electrical Engineering and Its Automation",
+    periods: [
+      {
+        organization: "Shandong University",
+        role: "Bachelor's degree",
+        location: "Jinan, China",
+        startTime: "2007-09",
+        endTime: "2011-06",
+        icons: [],
       },
     ],
   },
