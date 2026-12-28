@@ -1,0 +1,203 @@
+---
+title: Authentication Methods, Explained
+tags: ['Security', 'Authentication', 'OAuth', 'JWT']
+authors: [Dingan]
+description: How sessions, API keys, JWTs, OAuth 2.0, OpenID Connect, SAML, passkeys, and mTLS work, how they fit together, and when to use each.
+lastReviewed: "2026-12-27"
+published: true
+---
+
+"Should we use JWT or OAuth?" is a common question with a hidden problem: the two are not alternatives. JWT is a token format. OAuth is a protocol for obtaining tokens. A system can use both, either, or neither.
+
+Most confusion about authentication comes from comparing things that solve different problems. This post sorts them out, then covers how each one works and when to choose it.
+
+## Three questions to separate
+
+**Authentication** asks who you are. **Authorization** asks what you may do. A third question sits between them: once you have proved who you are, how does the next request remember it?
+
+| Question | Options |
+| --- | --- |
+| How does a person prove their identity? | Password, one-time code, passkey |
+| How does an app rely on another system's login? | OpenID Connect, SAML |
+| How does an app get limited access to an API? | OAuth 2.0 |
+| How does a workload prove its identity? | API key, client credentials, mTLS, workload federation |
+| What does each request carry? | Session cookie, opaque token, JWT |
+
+A single login can touch several rows. You might use a passkey at your identity provider, which tells an app who you are through OpenID Connect, and the app then gives your browser a session cookie.
+
+## Session cookies
+
+The server checks your login, stores a session record, and sends the browser a random session ID in a cookie. The browser returns that cookie with each request, and the server looks up the record.
+
+```http
+Set-Cookie: __Host-session=<random-id>; Path=/; Secure; HttpOnly; SameSite=Lax
+```
+
+The ID means nothing by itself, so all the state stays on the server. Deleting the record logs the user out immediately. The cost is a lookup on each request and a session store that every server can reach.
+
+`HttpOnly` stops JavaScript from reading the cookie, and `Secure` limits it to HTTPS. Because browsers attach cookies automatically, state-changing requests also need protection against cross-site request forgery (CSRF). `SameSite` helps, but does not replace CSRF defenses in every case.
+
+**Use it for:** most web applications with their own backend. It is a sound default, not a legacy choice.
+
+## API keys
+
+An API key is a long random string that identifies a calling project or service. The server looks it up and applies the permissions attached to it.
+
+```http
+Authorization: Bearer <api-key>
+```
+
+Keys are easy to issue and use, which is also their weakness. Anyone holding the key can use it, many keys never expire, and they tend to leak through source code, logs, and shell history. A key usually identifies an application, not the person behind it.
+
+If you issue keys, store only a hash, show the key once, and support scopes, expiry, and overlapping keys so callers can rotate without downtime.
+
+**Use it for:** simple server-to-server access and developer APIs. Never ship a secret key in a browser or mobile app.
+
+## JSON Web Tokens
+
+A JSON Web Token (JWT, [RFC 7519](https://www.rfc-editor.org/rfc/rfc7519)) is a compact way to carry claims between systems. The common signed form has three Base64url-encoded parts:
+
+```text
+header.payload.signature
+```
+
+Decoded, the first two look like this:
+
+```json
+{ "alg": "RS256", "typ": "JWT", "kid": "key-2026-12" }
+```
+
+```json
+{
+  "iss": "https://auth.example.com",
+  "sub": "user_123",
+  "aud": "https://api.example.com",
+  "scope": "orders:read",
+  "iat": 1798329600,
+  "exp": 1798330500
+}
+```
+
+The issuer signs the header and payload. An API with the issuer's public key can then verify the token locally, without a database lookup or a call to the issuer. That is the main benefit when many services need to check the same token.
+
+Two properties surprise people:
+
+- **Signed does not mean encrypted.** Anyone holding the token can decode the payload. Keep secrets out of it.
+- **Revocation is hard.** A valid signature stays valid until `exp`. Logging out does not change a token that has already been issued. Short lifetimes limit the damage; a denylist restores immediate revocation, but also restores the lookup you were avoiding.
+
+### Validating a JWT
+
+Decoding is not validating. Use a maintained library, and check that it does all of the following:
+
+1. Accept only the algorithms you expect. Do not let the token's `alg` header decide.
+2. Verify the signature with a key from the trusted issuer.
+3. Check that `iss` is that issuer and `aud` is your service.
+4. Check `exp`, and `nbf` when present.
+5. Apply your own authorization rules. A valid token does not mean this user may read this record.
+
+[RFC 8725](https://www.rfc-editor.org/rfc/rfc8725) covers these and other JWT pitfalls.
+
+**Use it for:** short-lived tokens verified by several services. For one web app with one backend, a session cookie is usually simpler and easier to revoke.
+
+## OAuth 2.0
+
+Suppose a calendar app wants to read your work calendar. You could give it your password, but then it could do anything you can, until you change that password. OAuth 2.0 ([RFC 6749](https://www.rfc-editor.org/rfc/rfc6749)) lets you grant limited access instead.
+
+It defines four roles: you are the **resource owner**, the calendar app is the **client**, the **authorization server** issues tokens, and the calendar API is the **resource server**.
+
+For apps with a user present, the standard choice is the Authorization Code flow with PKCE:
+
+<OAuthCodeFlow />
+
+1. The app creates a random `code_verifier` and sends you to the authorization server with its hash, the `code_challenge`.
+2. You sign in there and approve the requested scopes. The app never sees your password.
+3. The authorization server redirects back to the app with a short-lived, single-use code.
+4. The app exchanges the code and the original `code_verifier` for tokens.
+5. The app calls the API with the access token.
+
+PKCE ([RFC 7636](https://www.rfc-editor.org/rfc/rfc7636)) protects step 4. Someone who intercepts the code cannot redeem it without the verifier, which never appeared in the redirect.
+
+### Which flow to use
+
+| Situation | Flow |
+| --- | --- |
+| Web, mobile, desktop, or single-page app with a user | Authorization Code with PKCE |
+| TV, or a CLI on a remote machine | [Device Authorization](https://www.rfc-editor.org/rfc/rfc8628) |
+| Service calling a service, no user | Client Credentials |
+| Older guides suggesting Implicit or Password grants | Avoid; see [RFC 9700](https://www.rfc-editor.org/rfc/rfc9700) |
+
+The device flow shows a short code that you enter in a browser on another device. It is convenient, but attackers can send victims a code of their own, so only approve a login you started.
+
+### Access and refresh tokens
+
+The **access token** goes to the API and should expire quickly. The **refresh token** goes only to the authorization server, to get a new access token without another login. It lives longer, so it needs stronger protection.
+
+Many providers rotate refresh tokens: each use returns a new one and invalidates the old. If an old token appears again, the provider can treat it as stolen and revoke the whole chain. Clients must therefore save the new token reliably and avoid two processes refreshing at once.
+
+OAuth does not require access tokens to be JWTs. They can be opaque strings that the API checks with the authorization server. Clients should treat them as opaque either way.
+
+## OpenID Connect
+
+OAuth lets an app access an API. It does not define how to tell the app who signed in. [OpenID Connect](https://openid.net/specs/openid-connect-core-1_0.html) (OIDC) adds that layer.
+
+When the app requests the `openid` scope, it also receives an **ID token**. This one is always a JWT, with claims such as `iss`, `sub`, and `aud`. "Sign in with Google" is OIDC.
+
+The two tokens have different readers:
+
+| | ID token | Access token |
+| --- | --- | --- |
+| Answers | Who signed in? | What may the caller access? |
+| Read by | The app | The API |
+| Format | JWT | JWT or opaque |
+| Sent to an API? | No | Yes |
+
+To identify a user, store `iss` and `sub` together. Email addresses can change or be reassigned.
+
+**Use it for:** social login and single sign-on in new applications.
+
+## SAML
+
+SAML 2.0 also provides single sign-on, using signed XML assertions passed through the browser. It predates OIDC and remains common in enterprise software.
+
+For a new app, OIDC is usually easier to implement and suits mobile apps and APIs better. If you sell to large companies, expect some to require SAML. Use an established library or identity provider, because XML signature validation is easy to get wrong.
+
+## Passkeys and multi-factor authentication
+
+The methods above assume that someone has already proved who they are. That first step is often the weakest.
+
+- **Passwords** are reused and phished. Store them with a slow, salted password hash such as Argon2id.
+- **One-time codes** stop simple password reuse, but a convincing fake site can relay them. SMS adds the risk of SIM swapping.
+- **Passkeys** use a key pair, based on [WebAuthn](https://www.w3.org/TR/webauthn-3/). The private key signs a challenge, and the site stores only the public key.
+
+Passkeys resist phishing because the credential is bound to the site's domain, so a lookalike domain cannot request a usable signature. A site breach also exposes no shared secret. Plan account recovery carefully: a weak email reset can undo the benefit.
+
+## mTLS and workload identity
+
+In ordinary TLS, only the server presents a certificate. In **mutual TLS** (mTLS), the client presents one too, and proves that it holds the matching private key. It is a strong fit for service-to-service traffic, but someone has to issue, rotate, and revoke all those certificates. Service meshes often automate this.
+
+**Workload identity federation** removes another stored secret. A CI job gets a short-lived signed token from its platform, then exchanges it for temporary cloud credentials. The cloud provider trusts the issuer and checks claims such as the repository and branch. GitHub Actions can deploy to AWS or Google Cloud this way, with no long-lived cloud key in CI.
+
+## Bearer tokens and theft
+
+API keys, session cookies, and most OAuth access tokens are **bearer** credentials: possession is enough. If one is stolen, the thief can use it.
+
+Sender-constrained tokens address this by tying a token to a private key, using [DPoP](https://www.rfc-editor.org/rfc/rfc9449) or [mTLS](https://www.rfc-editor.org/rfc/rfc8705). A copied token is then not enough on its own.
+
+Storage matters as well. In a browser, any script on the page can read tokens in `localStorage`, so one cross-site scripting bug can expose them. A common alternative keeps tokens on a backend and gives the browser only an `HttpOnly` cookie. On a developer machine, prefer the operating system's keychain where the tool supports it, with disk encryption underneath.
+
+## What to choose
+
+| You are building | Start with |
+| --- | --- |
+| A web app with its own backend | Session cookie, with passkeys or OIDC for login |
+| A single-page or mobile app calling your API | OIDC and OAuth, Authorization Code with PKCE |
+| "Sign in with..." | OIDC |
+| Software for enterprise customers | OIDC, plus SAML when customers need it |
+| A public developer API | Scoped API keys; OAuth when apps act for users |
+| Internal service-to-service calls | Workload identity or mTLS |
+| CI/CD deploying to a cloud | Workload identity federation |
+| A CLI | OAuth in the browser, with the device flow for remote machines |
+
+Three habits help whichever you choose: keep credentials short-lived, grant the narrowest access that works, and know how you would revoke a credential before you need to. For the login itself, prefer a maintained library or identity provider over writing your own.
+
+For a shorter implementation checklist, see [OAuth 2.0 and OpenID Connect](/docs/Security/OAuth).

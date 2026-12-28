@@ -36,6 +36,7 @@ import { K8sAutoscalerComparison } from "./components/diagrams/K8sAutoscalerComp
 import { K8sPostmortemLoop } from "./components/diagrams/K8sPostmortemLoop";
 import { ModelLandscapeChoiceFlow } from "./components/diagrams/ModelLandscapeChoiceFlow";
 import { ModelLandscapeProviderTiers } from "./components/diagrams/ModelLandscapeProviderTiers";
+import { OAuthCodeFlow } from "./components/diagrams/OAuthCodeFlow";
 import { PlatformInterfaceDiagram } from "./components/diagrams/PlatformInterfaceDiagram";
 import { SdlcLifecyclePlacement } from "./components/diagrams/SdlcLifecyclePlacement";
 import { SdlcReviewablePr } from "./components/diagrams/SdlcReviewablePr";
@@ -113,6 +114,7 @@ export function useMDXComponents() {
     K8sPostmortemLoop,
     ModelLandscapeChoiceFlow,
     ModelLandscapeProviderTiers,
+    OAuthCodeFlow,
     PlatformInterfaceDiagram,
     SdlcLifecyclePlacement,
     SdlcReviewablePr,
